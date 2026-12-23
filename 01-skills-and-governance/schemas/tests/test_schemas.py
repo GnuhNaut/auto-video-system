@@ -50,22 +50,28 @@ def test_script_document_valid_and_invalid_aspect_ratio() -> None:
     doc = ScriptDocument(
         episode_id="ep_001",
         channel_id="ch_vi_01",
+        title="97% Kênh Mới Bỏ Cuộc Trước Video 30",
+        thumbnail_text="ĐỪNG BỎ CUỘC",
         aspect_ratio="9:16",
         language="vi",
         hook_formula_id="the-statistic",
         hook_score=81.5,
+        spoken_keyword_in_first_10s=True,
         loop_check_passed=True,
         scenes=[
             {
                 "id": "s01",
                 "text": "97% kênh mới bỏ cuộc trước video thứ 30.",
                 "visual_cue": "Minimal dark stat card 97%",
+                "on_screen_text": "97% BỎ CUỘC",
                 "sfx_tag": "whoosh_soft",
                 "estimated_sec": 3.5,
             }
         ],
     )
     assert len(doc.scenes) == 1
+    assert doc.scenes[0].on_screen_text == "97% BỎ CUỘC"
+    assert doc.spoken_keyword_in_first_10s is True
 
     with pytest.raises(ValidationError):
         ScriptDocument(

@@ -38,6 +38,7 @@ class ScriptScene(BaseModel):
     id: str = Field(..., min_length=1)
     text: str = Field(..., min_length=1)
     visual_cue: str = Field(..., min_length=1)
+    on_screen_text: str | None = Field(default=None, description="Matches [ON SCREEN: ...] cue from yt-script.")
     sfx_tag: str | None = Field(default=None)
     estimated_sec: float = Field(..., gt=0.0)
 
@@ -49,10 +50,16 @@ class ScriptDocument(BaseModel):
 
     episode_id: str = Field(..., min_length=1)
     channel_id: str = Field(..., min_length=1)
+    title: str = Field(default="", description="Video title paired with thumbnail_text for title.py linting.")
+    thumbnail_text: str = Field(default="", description="Thumbnail overlay text (<= 3 words recommended).")
     aspect_ratio: Literal["16:9", "9:16"]
     language: str = Field(..., min_length=2, max_length=16)
     hook_formula_id: str = Field(..., min_length=1, description="Formula ID from youtube-agent-skill hooks.json.")
     hook_score: float = Field(..., ge=0.0, le=100.0)
+    spoken_keyword_in_first_10s: bool = Field(
+        default=True,
+        description="Whether primary SEO keyword is spoken naturally in the first 5-10 seconds.",
+    )
     loop_check_passed: bool = Field(..., description="2-way seamless loop check result (mandatory for 9:16).")
     scenes: list[ScriptScene] = Field(..., min_length=1)
 

@@ -19,7 +19,6 @@ ALLOWED_ROOT_FILES = {
     ".env.example",
     "README.md",
     "requirements.txt",
-    "system-prompt-giai-đoạn-1.md",
 }
 
 ALLOWED_ROOT_DIRS = {

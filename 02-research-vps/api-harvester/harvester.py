@@ -11,6 +11,7 @@ import os
 import re
 import sqlite3
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -291,22 +292,26 @@ def run_harvest_cycle(
                     (now, f"OK ({count} videos)", seed["id"]),
                 )
             elif kind == "keyword":
-                # Use search.list sparingly (max 3 channels per keyword) to preserve free quota
+                # Search recent videos (last 60 days) to discover niche branded channels
+                published_after = (datetime.now(timezone.utc) - timedelta(days=60)).strftime("%Y-%m-%dT%H:%M:%SZ")
                 search_res = rotator.get_json(
                     "search",
                     {
                         "part": "snippet",
                         "q": val,
-                        "type": "channel",
+                        "type": "video",
+                        "publishedAfter": published_after,
                         "relevanceLanguage": lang,
-                        "maxResults": 3,
+                        "maxResults": 10,
                     },
                 )
-                found_chs = [
-                    it.get("snippet", {}).get("channelId")
-                    for it in search_res.get("items", [])
-                    if it.get("snippet", {}).get("channelId")
-                ]
+                seen_chs: set[str] = set()
+                found_chs: list[str] = []
+                for it in search_res.get("items", []):
+                    cid = it.get("snippet", {}).get("channelId")
+                    if cid and cid not in seen_chs:
+                        seen_chs.add(cid)
+                        found_chs.append(cid)
                 kw_vids = 0
                 for ch_id in found_chs:
                     kw_vids += sync_channel_videos(conn, rotator, ch_id, language=lang, max_videos=10)

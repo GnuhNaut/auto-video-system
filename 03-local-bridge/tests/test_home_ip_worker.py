@@ -22,13 +22,13 @@ def test_parse_subtitle_to_clean_text_deduplicates_vtt(tmp_path: Path) -> None:
     vtt = tmp_path / "sample.en.vtt"
     vtt.write_text(
         "WEBVTT\nKind: captions\nLanguage: en\n\n"
-        "00:00:00.000 --> 00:00:02.000\n<c>Hello</c> world\n\n"
-        "00:00:02.000 --> 00:00:04.000\nHello world\n\n"
+        "00:00:00.000 --> 00:00:02.000\n<c>Hello</c> &amp; world&#39;s&nbsp;best\n\n"
+        "00:00:02.000 --> 00:00:04.000\nHello &amp; world&#39;s&nbsp;best\n\n"
         "00:00:04.000 --> 00:00:06.000\nSecond line here\n",
         encoding="utf-8",
     )
     text = worker.parse_subtitle_to_clean_text(vtt)
-    assert text == "Hello world Second line here"
+    assert text == "Hello & world's best Second line here"
 
 
 def test_scrape_video_with_ytdlp_cleans_tmp_and_caps_comments(
@@ -39,9 +39,12 @@ def test_scrape_video_with_ytdlp_cleans_tmp_and_caps_comments(
     tmp_base.mkdir()
 
     def fake_run(cmd: list[str], **_kwargs) -> MagicMock:
-        # Verify --skip-download is always present (never download video media)
+        # Verify --skip-download, top-level comments only, deduplicated sub-langs, and sleep-subtitles
         assert "--skip-download" in cmd
         assert "--write-comments" in cmd
+        assert "youtube:max_comments=150,150,0,0" in cmd
+        assert "--sleep-subtitles" in cmd
+        assert cmd[cmd.index("--sub-langs") + 1] == "en,vi"
         out_idx = cmd.index("-o") + 1
         job_dir = Path(cmd[out_idx]).parent
 

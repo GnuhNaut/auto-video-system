@@ -7,7 +7,7 @@ import os
 import re
 import sys
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
 
@@ -187,8 +187,10 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             if is_short is not None:
                 sql += " AND v.is_short = ?"
                 params.append(1 if is_short else 0)
-            sql += " ORDER BY v.outlier_score DESC, v.views_per_24h DESC LIMIT ?"
-            params.append(limit)
+            sql += " ORDER BY v.outlier_score DESC, v.views_per_24h DESC"
+            if max_channel_age_days is None:
+                sql += " LIMIT ?"
+                params.append(limit)
 
             rows = conn.execute(sql, params).fetchall()
             now = datetime.now(timezone.utc)
@@ -206,7 +208,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     except ValueError:
                         age_days = None
 
-                if max_channel_age_days is not None and age_days is not None and age_days > max_channel_age_days:
+                if max_channel_age_days is not None and (age_days is None or age_days > max_channel_age_days):
                     continue
 
                 item["channel_age_days"] = age_days
@@ -218,6 +220,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 )
                 item["title_formula"] = classify_title_formula(str(item["title"]))
                 items.append(item)
+                if len(items) >= limit:
+                    break
 
             return {"count": len(items), "items": items}
         finally:
@@ -262,6 +266,19 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 title = f"Manual URL ({video_id})"
                 channel_name = "Pending Scrape"
 
+            # Prevent duplicate active jobs for the same video_id
+            existing = conn.execute(
+                """
+                SELECT * FROM jobs
+                WHERE video_id = ?
+                  AND status IN ('NEW', 'NEED_SCRAPE', 'SCRAPING', 'READY_FOR_AGENT', 'APPROVED', 'RENDERING')
+                ORDER BY id DESC LIMIT 1
+                """,
+                (video_id,),
+            ).fetchone()
+            if existing:
+                return {**dict(existing), "duplicate": True}
+
             cur = conn.execute(
                 """
                 INSERT INTO jobs (
@@ -285,7 +302,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             job_id = cur.lastrowid
             conn.commit()
             created = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
-            return dict(created)
+            return {**dict(created), "duplicate": False}
         finally:
             conn.close()
 
@@ -437,13 +454,24 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         conn = _conn()
         try:
             conn.execute("BEGIN IMMEDIATE")
+            now_dt = datetime.now(timezone.utc)
+            now = now_dt.isoformat()
+            stale_cutoff = (now_dt - timedelta(minutes=10)).isoformat()
+            # Auto-recover jobs stuck in SCRAPING for more than 10 minutes
+            conn.execute(
+                """
+                UPDATE jobs
+                SET status = 'NEED_SCRAPE', updated_at = ?
+                WHERE status = 'SCRAPING' AND updated_at < ?
+                """,
+                (now, stale_cutoff),
+            )
             row = conn.execute(
                 "SELECT * FROM jobs WHERE status = 'NEED_SCRAPE' ORDER BY id ASC LIMIT 1"
             ).fetchone()
             if not row:
                 conn.commit()
                 return {"job": None}
-            now = utc_now_iso()
             conn.execute(
                 "UPDATE jobs SET status = 'SCRAPING', updated_at = ? WHERE id = ?",
                 (now, row["id"]),

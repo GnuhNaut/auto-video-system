@@ -10,6 +10,7 @@ and deletes them immediately after reading, then posts results back to the API.
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import os
 import random
@@ -79,8 +80,8 @@ def parse_subtitle_to_clean_text(sub_path: Path) -> str:
             continue
         if s.isdigit():
             continue
-        # Strip VTT inline tags like <c>, <00:00:01.000>, etc.
-        cleaned = re.sub(r"<[^>]+>", "", s).strip()
+        # Strip VTT inline tags like <c>, <00:00:01.000>, etc. and unescape HTML entities
+        cleaned = html.unescape(re.sub(r"<[^>]+>", "", s)).replace("\xa0", " ").strip()
         if not cleaned:
             continue
         if lines and lines[-1] == cleaned:
@@ -101,7 +102,13 @@ def scrape_video_with_ytdlp(
     job_tmp.mkdir(parents=True, exist_ok=True)
     try:
         out_tmpl = str(job_tmp / "%(id)s.%(ext)s")
-        sub_langs = f"{language},en,vi"
+        # Deduplicate subtitle language list while preserving priority order
+        dedup_langs: list[str] = []
+        for code in (language, "en", "vi"):
+            c = (code or "").strip().lower()
+            if c and c not in dedup_langs:
+                dedup_langs.append(c)
+        sub_langs = ",".join(dedup_langs)
         cmd = [
             ytdlp_bin,
             "--skip-download",
@@ -109,13 +116,15 @@ def scrape_video_with_ytdlp(
             "--write-info-json",
             "--write-comments",
             "--extractor-args",
-            f"youtube:max_comments={max_comments},all,{max_comments}",
+            f"youtube:max_comments={max_comments},{max_comments},0,0",
             "--write-sub",
             "--write-auto-sub",
             "--sub-langs",
             sub_langs,
             "--sub-format",
             "vtt/srt/best",
+            "--sleep-subtitles",
+            "1",
             "-o",
             out_tmpl,
             url,

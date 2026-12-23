@@ -62,10 +62,16 @@ def test_outlier_engine_inherits_swipe_median_rule() -> None:
 
 
 def test_views_per_24h_from_snapshots() -> None:
-    t0 = datetime(2026, 12, 20, 0, 0, 0, tzinfo=timezone.utc)
-    t1 = t0 + timedelta(hours=12)
-    rate = compute_views_per_24h([(t0.isoformat(), 1000), (t1.isoformat(), 3500)])
-    assert rate == 5000.0
+    t_old = datetime(2026, 11, 20, 0, 0, 0, tzinfo=timezone.utc)
+    t_24h = datetime(2026, 12, 19, 12, 0, 0, tzinfo=timezone.utc)
+    t_now = datetime(2026, 12, 20, 12, 0, 0, tzinfo=timezone.utc)
+    # Should compare t_now against t_24h (closest to 24h ago), not t_old (30 days ago)
+    rate = compute_views_per_24h([
+        (t_old.isoformat(), 100),
+        (t_24h.isoformat(), 1000),
+        (t_now.isoformat(), 3500),
+    ])
+    assert rate == 2500.0
 
 
 def test_youtube_key_rotator_switches_on_403_quota() -> None:
@@ -177,3 +183,34 @@ def test_backend_api_full_lifecycle(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         assert brief["source_outlier_id"] == "abc123XYZ99"
         assert brief["target_channel_id"] == "ch_en_01"
         assert brief["notes"] == "Ready for 02-strategist"
+
+        # Duplicate active job prevention
+        dup_res = client.post(
+            "/api/jobs/from-video",
+            json={"url": "https://www.youtube.com/watch?v=abc123XYZ99", "language": "en"},
+            headers=AUTH_HEADERS,
+        )
+        assert dup_res.status_code == 200
+        assert dup_res.json()["duplicate"] is True
+        assert dup_res.json()["id"] == job_id
+
+        # Stale SCRAPING recovery (> 10 minutes)
+        j2 = client.post(
+            "/api/jobs/from-video",
+            json={"url": "https://www.youtube.com/watch?v=staleVid999", "language": "en"},
+            headers=AUTH_HEADERS,
+        ).json()
+        stale_ts = (datetime.now(timezone.utc) - timedelta(minutes=15)).isoformat()
+        conn = get_connection(db_file)
+        try:
+            conn.execute(
+                "UPDATE jobs SET status = 'SCRAPING', updated_at = ? WHERE id = ?",
+                (stale_ts, j2["id"]),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        rec_res = client.get("/api/worker/next-scrape", headers=AUTH_HEADERS)
+        assert rec_res.status_code == 200
+        assert rec_res.json()["job"]["id"] == j2["id"]
+        assert rec_res.json()["job"]["status"] == "SCRAPING"

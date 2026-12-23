@@ -18,6 +18,19 @@
           "title": "Visual Cue",
           "type": "string"
         },
+        "on_screen_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Matches [ON SCREEN: ...] cue from yt-script.",
+          "title": "On Screen Text"
+        },
         "sfx_tag": {
           "anyOf": [
             {
@@ -59,6 +72,18 @@
       "title": "Channel Id",
       "type": "string"
     },
+    "title": {
+      "default": "",
+      "description": "Video title paired with thumbnail_text for title.py linting.",
+      "title": "Title",
+      "type": "string"
+    },
+    "thumbnail_text": {
+      "default": "",
+      "description": "Thumbnail overlay text (<= 3 words recommended).",
+      "title": "Thumbnail Text",
+      "type": "string"
+    },
     "aspect_ratio": {
       "enum": [
         "16:9",
@@ -84,6 +109,12 @@
       "minimum": 0.0,
       "title": "Hook Score",
       "type": "number"
+    },
+    "spoken_keyword_in_first_10s": {
+      "default": true,
+      "description": "Whether primary SEO keyword is spoken naturally in the first 5-10 seconds.",
+      "title": "Spoken Keyword In First 10S",
+      "type": "boolean"
     },
     "loop_check_passed": {
       "description": "2-way seamless loop check result (mandatory for 9:16).",

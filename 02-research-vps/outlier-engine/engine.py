@@ -105,20 +105,30 @@ def compute_views_per_24h(
 ) -> float:
     """Compute 24h view velocity from (captured_at, view_count) snapshots.
 
-    When >= 2 snapshots exist with a positive elapsed window, computes:
-        (latest_views - earliest_views) / elapsed_hours * 24
-    Otherwise falls back to total views / video age in days (clamped >= 1h).
+    Compares the latest snapshot against the older snapshot closest to 24 hours
+    earlier (requiring at least 15 minutes elapsed). Falls back to total views
+    divided by video age in days (clamped >= 1h) when no valid pair exists.
     """
     if len(snapshots) >= 2:
         parsed = [(_parse_iso(ts), int(vc)) for ts, vc in snapshots]
         valid = [(dt, vc) for dt, vc in parsed if dt is not None]
         if len(valid) >= 2:
             valid.sort(key=lambda pair: pair[0])
-            t0, v0 = valid[0]
-            t1, v1 = valid[-1]
-            elapsed_hours = (t1 - t0).total_seconds() / 3600.0
-            if elapsed_hours > 0:
-                delta_views = max(0, v1 - v0)
+            t_latest, v_latest = valid[-1]
+            # Filter candidates at least 15 minutes (900s) older than latest
+            candidates = [
+                (dt, vc)
+                for dt, vc in valid[:-1]
+                if (t_latest - dt).total_seconds() >= 900
+            ]
+            if candidates:
+                # Pick the snapshot whose elapsed time is closest to 24 hours (86400s)
+                t_ref, v_ref = min(
+                    candidates,
+                    key=lambda pair: abs((t_latest - pair[0]).total_seconds() - 86400.0),
+                )
+                elapsed_hours = (t_latest - t_ref).total_seconds() / 3600.0
+                delta_views = max(0, v_latest - v_ref)
                 return round((delta_views / elapsed_hours) * 24.0, 2)
 
     pub_dt = _parse_iso(published_at)

@@ -1,0 +1,88 @@
+"""Unit tests for 04-video-factory/01-script-and-loop/script_gate.py."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+SCRIPT_GATE_DIR = PROJECT_ROOT / "04-video-factory" / "01-script-and-loop"
+if str(SCRIPT_GATE_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_GATE_DIR))
+
+import script_gate  # noqa: E402
+
+
+def _write_script(path: Path, overrides: dict | None = None) -> Path:
+    payload = {
+        "episode_id": "ep_test_01",
+        "channel_id": "ch_en_01",
+        "title": "Why 97% of New Channels Quit Before Video 30",
+        "thumbnail_text": "STOP LEAKING",
+        "aspect_ratio": "9:16",
+        "language": "en",
+        "hook_formula_id": "the-statistic",
+        "hook_score": 78.0,
+        "spoken_keyword_in_first_10s": True,
+        "loop_check_passed": True,
+        "scenes": [
+            {
+                "id": "s01",
+                "text": "97% of you quit your channel before video 30 because you lose viewers at second 3.",
+                "visual_cue": "High-contrast 97% stat card",
+                "on_screen_text": "97% QUIT EARLY",
+                "estimated_sec": 4.0,
+            },
+            {
+                "id": "s02",
+                "text": "Fix the first line before editing anything else, and watch what happens when...",
+                "visual_cue": "Retention graph jumping up",
+                "on_screen_text": "FIX LINE 1",
+                "estimated_sec": 4.5,
+            },
+        ],
+    }
+    if overrides:
+        payload.update(overrides)
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    return path
+
+
+def test_script_gate_passes_strong_short(tmp_path: Path) -> None:
+    script_file = _write_script(tmp_path / "script.json")
+    report = script_gate.evaluate_script(script_file, min_hook_score=55.0)
+    assert report["status"] == "PASSED", f"Unexpected failure: {report['reasons']}"
+    assert (tmp_path / "script_gate_report.json").is_file()
+    assert report["hook_result"]["verdict"] >= 55
+    assert report["loop_check"]["passed"] is True
+
+
+def test_script_gate_catches_duplicate_thumb_and_broken_loop(tmp_path: Path) -> None:
+    script_file = _write_script(
+        tmp_path / "script.json",
+        {
+            "title": "Why New Channels Quit Early",
+            "thumbnail_text": "Channels Quit Early Now Today",
+            "scenes": [
+                {
+                    "id": "s01",
+                    "text": "And that is why channels fail.",
+                    "visual_cue": "Card",
+                    "estimated_sec": 3.0,
+                },
+                {
+                    "id": "s02",
+                    "text": "Thanks for watching and subscribe for more!",
+                    "visual_cue": "Outro",
+                    "estimated_sec": 3.0,
+                },
+            ],
+        },
+    )
+    report = script_gate.evaluate_script(script_file, min_hook_score=55.0)
+    assert report["status"] == "FAILED"
+    joined = "\n".join(report["reasons"]).lower()
+    assert "duplicate" in joined
+    assert "dependent connector" in joined
+    assert "traditional outro" in joined

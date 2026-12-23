@@ -5,6 +5,7 @@ Phân tích đối thủ/thị trường, tối ưu chiến lược nội dung, 
 
 ## Tài liệu chuẩn bắt buộc đọc
 - Đọc trực tiếp các file skill gốc trong `01-skills-and-governance/skills-official/youtube-agent-skill/` theo chỉ mục tại `SKILL_INVENTORY.md`.
+- **Bắt buộc đọc `01-skills-and-governance/channels/<channel_id>/voice.md`** khi viết kịch bản để giữ đúng văn phong, từ cấm và định dạng riêng của kênh.
 - Đọc cấu hình kênh tương ứng: `seo-template.json` và `voice-config.json`.
 
 ## Được làm
