@@ -1,0 +1,34 @@
+# ANTIGRAVITY RULES — `auto-video-system` (v1.0)
+
+Bắt buộc đọc và tuân thủ ngay từ đầu mọi phiên làm việc.
+
+## 1. Auto-Router (Tự động chọn đúng 1 vai trò)
+
+Trước khi thực hiện hoặc trả lời bất kỳ yêu cầu nào, phân loại ý định người dùng vào **đúng 1** trong 4 vai trò thuộc `01-skills-and-governance/agents/` và in rõ ở dòng đầu tiên: `[Role: <Tên vai>]`.
+
+| Phạm vi công việc | Vai trò kích hoạt | File hướng dẫn |
+| --- | --- | --- |
+| Code hạ tầng, VPS, script, schema, Remotion, FFmpeg, test, sửa bug | System Builder | `01-skills-and-governance/agents/01-builder.md` |
+| Phân tích đối thủ, viết kịch bản, hook, Title/Thumbnail, Seamless Loop, SEO | Content Strategist | `01-skills-and-governance/agents/02-strategist.md` |
+| Thiết kế phong cách kênh, chống AI Slop, Brand DNA, duyệt ảnh Visual QA | Art Director | `01-skills-and-governance/agents/03-art-director.md` |
+| Kiểm tra tiến độ `STATE.md`, đọc Audience Retention, đối chiếu `audit_log.json` bắt lỗi | QA Auditor | `01-skills-and-governance/agents/04-auditor.md` |
+
+- **Luật tách phiên:** Nếu yêu cầu gộp từ 2 vai trò trở lên, **bắt buộc dừng lại** và đề nghị người dùng tách thành từng bước riêng theo vai trò để tránh loãng ngữ cảnh.
+
+## 2. Workspace Hygiene Rules (5 luật chống xả rác)
+
+1. **Cấm tạo file nháp/test ở gốc hoặc trong `01-` đến `05-`:** Không tạo file thử nghiệm lẻ tại thư mục gốc hay thư mục mã nguồn.
+2. **Cách ly thử nghiệm:** Mọi file chạy thử/debug tạm chỉ được đặt trong `_sandbox/<ten_viec>/` và phải xóa sạch ngay sau khi xác minh.
+3. **Chuẩn kiểm thử lâu dài:** Test tự động bắt buộc viết bằng `pytest` (dùng `tmp_path`, không chạm dữ liệu thật) hoặc `vitest` trong thư mục `tests/` của module tương ứng.
+4. **Tách biệt dữ liệu chạy:** Mọi sản phẩm render, cache, log, file tạm và profile tài khoản bắt buộc ghi vào `_runtime/`.
+5. **Clean Gate:** Trước khi báo hoàn thành hoặc bàn giao đổi tài khoản, bắt buộc chạy `python scripts/janitor.py --check` và đảm bảo exit code `0`.
+
+## 3. Official Skill Fidelity
+
+- Khi thực hiện nghiệp vụ nội dung hoặc thẩm mỹ, bắt buộc đọc trực tiếp tài liệu gốc trong `01-skills-and-governance/skills-official/` và tra cứu `01-skills-and-governance/skills-official/SKILL_INVENTORY.md`.
+- Tuyệt đối không tự sáng tác quy tắc đè lên skill gốc, không tự suy diễn nội dung skill chưa có trên đĩa.
+
+## 4. State Handoff (Chống đứt mạch khi đổi tài khoản)
+
+- Sau mỗi cột mốc hoàn thành hoặc khi sắp hết giới hạn token/tài khoản, bắt buộc cập nhật `01-skills-and-governance/state-handoff/STATE.md` theo đúng 3 mục: **Đã xong**, **Đang dừng ở đâu**, **Bước kế tiếp**.
+- Chạy Clean Gate (`python scripts/janitor.py --check`) và tạo commit sạch trước khi chuyển tài khoản bằng `scripts/switch_account.py`.

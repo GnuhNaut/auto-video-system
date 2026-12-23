@@ -1,0 +1,64 @@
+# Sandbox (chặn toàn bộ trừ .gitkeep)
+_sandbox/*
+!_sandbox/.gitkeep
+
+# Runtime (chặn toàn bộ dữ liệu chạy, chỉ giữ cấu trúc thư mục qua .gitkeep)
+_runtime/*
+!_runtime/episodes/
+_runtime/episodes/*
+!_runtime/episodes/.gitkeep
+!_runtime/media-library/
+_runtime/media-library/*
+!_runtime/media-library/bgm/
+_runtime/media-library/bgm/*
+!_runtime/media-library/bgm/.gitkeep
+!_runtime/media-library/sfx/
+_runtime/media-library/sfx/*
+!_runtime/media-library/sfx/.gitkeep
+!_runtime/media-library/fonts/
+_runtime/media-library/fonts/*
+!_runtime/media-library/fonts/.gitkeep
+!_runtime/tmp/
+_runtime/tmp/*
+!_runtime/tmp/.gitkeep
+!_runtime/logs/
+_runtime/logs/*
+!_runtime/logs/.gitkeep
+!_runtime/agent-profiles/
+_runtime/agent-profiles/*
+!_runtime/agent-profiles/.gitkeep
+# Đảm bảo không bao giờ lọt hồ sơ tài khoản hoặc pool JSON lên Git
+_runtime/agent-profiles/**
+!_runtime/agent-profiles/.gitkeep
+
+# Official skills (chặn các repo clone để tránh embedded git repo, giữ README.md và SKILL_INVENTORY.md)
+01-skills-and-governance/skills-official/*/
+!01-skills-and-governance/skills-official/README.md
+!01-skills-and-governance/skills-official/SKILL_INVENTORY.md
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# Temporary, log, and stray test files
+*.tmp
+*.log
+test_*
+!scripts/tests/test_*
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Node / Build artifacts
+node_modules/
+dist/
+.next/
+
+# OS files
+.DS_Store
+Thumbs.db

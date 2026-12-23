@@ -1,0 +1,31 @@
+{
+  "schema_version": "1.0",
+  "channel_id": "ch_template_001",
+  "language": "vi",
+  "engine_by_language": {
+    "vi": "vieneu-tts",
+    "en": "kokoro"
+  },
+  "active_engine": "vieneu-tts",
+  "voice_id": "default_narrator",
+  "speaking_rate": 1.05,
+  "pitch_semitones": 0.0,
+  "loudness_normalization": {
+    "target_lufs": -14.0,
+    "true_peak_dbtp": -1.0,
+    "lra": 7.0
+  },
+  "auto_ducking": {
+    "enabled": true,
+    "bgm_base_db": -22.0,
+    "duck_amount_db": -10.0,
+    "threshold_db": -28.0,
+    "attack_ms": 40,
+    "release_ms": 250
+  },
+  "output_format": {
+    "sample_rate_hz": 48000,
+    "channels": 2,
+    "codec": "pcm_s16le"
+  }
+}

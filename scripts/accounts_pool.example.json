@@ -1,0 +1,24 @@
+{
+  "schema_version": "1.0",
+  "active_id": "acc_01",
+  "accounts": [
+    {
+      "id": "acc_01",
+      "label": "Account 01 (Primary)",
+      "status": "active",
+      "cooldown_until": null
+    },
+    {
+      "id": "acc_02",
+      "label": "Account 02 (Backup A)",
+      "status": "ready",
+      "cooldown_until": null
+    },
+    {
+      "id": "acc_03",
+      "label": "Account 03 (Backup B)",
+      "status": "ready",
+      "cooldown_until": null
+    }
+  ]
+}
