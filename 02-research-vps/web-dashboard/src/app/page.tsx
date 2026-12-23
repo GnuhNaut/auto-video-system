@@ -31,6 +31,17 @@ const JOB_STATUSES = [
   "FAILED",
 ];
 
+const STATUS_BADGE_STYLE: Record<string, string> = {
+  NEW: "bg-slate-100 text-slate-700 border-slate-200",
+  NEED_SCRAPE: "bg-amber-50 text-amber-700 border-amber-200",
+  SCRAPING: "bg-sky-50 text-sky-700 border-sky-200",
+  READY_FOR_AGENT: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  APPROVED: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  RENDERING: "bg-violet-50 text-violet-700 border-violet-200",
+  DONE: "bg-slate-100 text-slate-600 border-slate-200",
+  FAILED: "bg-rose-50 text-rose-700 border-rose-200",
+};
+
 function fmtNum(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
@@ -79,7 +90,7 @@ export default function ResearchDashboardPage() {
       });
       setOutliers(res.items);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load outliers");
+      setError(e instanceof Error ? e.message : "Không thể tải danh sách Outlier");
     }
   }, [langFilter, formatFilter, minScore]);
 
@@ -93,7 +104,7 @@ export default function ResearchDashboardPage() {
       }
       setChannelEdits(map);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load jobs");
+      setError(e instanceof Error ? e.message : "Không thể tải hàng đợi Jobs");
     }
   }, []);
 
@@ -103,7 +114,7 @@ export default function ResearchDashboardPage() {
       setSeeds(sRes.items);
       setRuns(rRes.items);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load seeds");
+      setError(e instanceof Error ? e.message : "Không thể tải Seeds");
     }
   }, []);
 
@@ -116,7 +127,7 @@ export default function ResearchDashboardPage() {
   const handleQueueOutlier = async (videoId: string) => {
     try {
       const job = await queueVideoJob({ video_id: videoId });
-      flash(`Đã đưa video ${videoId} vào hàng đợi (Job #${job.id} - NEED_SCRAPE).`);
+      flash(`Đã đưa video ${videoId} vào hàng đợi (Job #${job.id} · NEED_SCRAPE).`);
       loadJobs();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Không thể tạo job");
@@ -167,7 +178,10 @@ export default function ResearchDashboardPage() {
     URL.revokeObjectURL(url);
   };
 
-  const handleUpdateJob = async (jobId: number, updates: { status?: string; target_channel_id?: string }) => {
+  const handleUpdateJob = async (
+    jobId: number,
+    updates: { status?: string; target_channel_id?: string }
+  ) => {
     try {
       await patchJob(jobId, updates);
       flash(`Đã cập nhật Job #${jobId}.`);
@@ -214,476 +228,682 @@ export default function ResearchDashboardPage() {
     }
   };
 
+  const topOutlierScore = outliers.length
+    ? Math.max(...outliers.map((o) => o.outlier_score))
+    : 0;
+  const needScrapeCount = jobs.filter((j) => j.status === "NEED_SCRAPE").length;
+  const readyCount = jobs.filter(
+    (j) => j.status === "READY_FOR_AGENT" || j.status === "APPROVED"
+  ).length;
+
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-      {/* Header */}
-      <header className="mb-6 flex flex-col gap-3 border-b border-zinc-800 pb-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-zinc-100">
-            auto-video-system · Research Dashboard
-          </h1>
-          <p className="text-xs text-zinc-400">
-            Local-first Outlier Engine · Deep Dive · Topic Backlog · Seed Manager
-          </p>
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      {/* Top Sticky Navigation Bar */}
+      <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
+        <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3.5 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-sm font-bold text-white shadow-sm">
+              AV
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-base font-bold tracking-tight text-slate-900">
+                  auto-video-system
+                </h1>
+                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
+                  Local-first
+                </span>
+              </div>
+              <p className="text-xs text-slate-500">
+                Outlier Research · Deep Dive · Topic Backlog · Seed Manager
+              </p>
+            </div>
+          </div>
+
+          <nav className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1">
+            {(
+              [
+                ["outliers", "Outlier Feed", outliers.length],
+                ["deep-dive", "Deep Dive", null],
+                ["backlog", "Topic Backlog", jobs.length],
+                ["seeds", "Seeds & Cron", seeds.length],
+              ] as [TabId, string, number | null][]
+            ).map(([id, label, count]) => {
+              const active = activeTab === id;
+              return (
+                <button
+                  key={id}
+                  onClick={() => setActiveTab(id)}
+                  className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-all ${
+                    active
+                      ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200/80"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <span>{label}</span>
+                  {count !== null && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${
+                        active
+                          ? "bg-slate-900 text-white"
+                          : "bg-slate-200/80 text-slate-600"
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
         </div>
-        <nav className="flex flex-wrap gap-2">
-          {(
-            [
-              ["outliers", `1. Outlier Feed (${outliers.length})`],
-              ["deep-dive", "2. Deep Dive Panel"],
-              ["backlog", `3. Topic Backlog (${jobs.length})`],
-              ["seeds", `4. Seed & Cron (${seeds.length})`],
-            ] as [TabId, string][]
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              onClick={() => setActiveTab(id)}
-              className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
-                activeTab === id
-                  ? "bg-orange-600 text-white"
-                  : "bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
       </header>
 
-      {notice && (
-        <div className="mb-4 rounded-md border border-emerald-700 bg-emerald-950/60 px-4 py-2 text-sm text-emerald-200">
-          {notice}
-        </div>
-      )}
-      {error && (
-        <div className="mb-4 rounded-md border border-red-700 bg-red-950/60 px-4 py-2 text-sm text-red-200">
-          {error}
-        </div>
-      )}
-
-      {/* TAB 1: OUTLIER FEED */}
-      {activeTab === "outliers" && (
-        <section className="space-y-4">
-          {/* Manual YouTube URL Quick Test */}
-          <form
-            onSubmit={handleManualUrlSubmit}
-            className="flex flex-col gap-2 rounded-lg border border-zinc-800 bg-zinc-900/70 p-4 sm:flex-row sm:items-center"
-          >
-            <input
-              type="url"
-              required
-              placeholder="Dán URL YouTube thật bất kỳ để tạo job NEED_SCRAPE test home-ip-worker..."
-              value={manualUrl}
-              onChange={(e) => setManualUrl(e.target.value)}
-              className="flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:border-orange-500 focus:outline-none"
-            />
-            <select
-              value={manualLang}
-              onChange={(e) => setManualLang(e.target.value)}
-              className="rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100"
-            >
-              <option value="en">EN</option>
-              <option value="vi">VI</option>
-              <option value="fr">FR</option>
-              <option value="es">ES</option>
-              <option value="ja">JA</option>
-            </select>
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+        {/* Notifications */}
+        {notice && (
+          <div className="mb-5 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 shadow-sm">
+            <span>{notice}</span>
             <button
-              type="submit"
-              className="rounded-md bg-orange-600 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-500"
+              onClick={() => setNotice("")}
+              className="text-xs font-semibold text-emerald-600 hover:text-emerald-900"
             >
-              Đưa URL vào hàng đợi
-            </button>
-          </form>
-
-          {/* Filters */}
-          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-zinc-800 bg-zinc-900/40 p-3 text-sm">
-            <label className="flex items-center gap-2 text-zinc-300">
-              Ngôn ngữ:
-              <select
-                value={langFilter}
-                onChange={(e) => setLangFilter(e.target.value)}
-                className="rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-zinc-100"
-              >
-                <option value="">Tất cả</option>
-                <option value="en">English (en)</option>
-                <option value="vi">Tiếng Việt (vi)</option>
-              </select>
-            </label>
-            <label className="flex items-center gap-2 text-zinc-300">
-              Định dạng:
-              <select
-                value={formatFilter}
-                onChange={(e) => setFormatFilter(e.target.value)}
-                className="rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-zinc-100"
-              >
-                <option value="">Tất cả (16:9 & 9:16)</option>
-                <option value="true">Shorts (9:16)</option>
-                <option value="false">Long-form (16:9)</option>
-              </select>
-            </label>
-            <label className="flex items-center gap-2 text-zinc-300">
-              Outlier tối thiểu:
-              <input
-                type="number"
-                step="0.5"
-                min="0"
-                value={minScore}
-                onChange={(e) => setMinScore(Number(e.target.value) || 0)}
-                className="w-20 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-zinc-100"
-              />
-            </label>
-            <button
-              onClick={loadOutliers}
-              className="ml-auto rounded border border-zinc-700 px-3 py-1 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
-            >
-              Làm mới
+              Đóng
             </button>
           </div>
-
-          {/* Outliers Table */}
-          <div className="overflow-x-auto rounded-lg border border-zinc-800">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-zinc-900 text-xs uppercase text-zinc-400">
-                <tr>
-                  <th className="px-4 py-3">Video</th>
-                  <th className="px-3 py-3">Outlier</th>
-                  <th className="px-3 py-3">View / Sub</th>
-                  <th className="px-3 py-3">View / 24h</th>
-                  <th className="px-3 py-3">Loại</th>
-                  <th className="px-4 py-3 text-right">Hành động</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-800 bg-zinc-950/60">
-                {outliers.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-zinc-500">
-                      Chưa có video đột biến khớp bộ lọc. Hãy chạy seed_demo_data.py hoặc dán URL YouTube ở trên.
-                    </td>
-                  </tr>
-                ) : (
-                  outliers.map((item) => (
-                    <tr key={item.video_id} className="hover:bg-zinc-900/50">
-                      <td className="px-4 py-3">
-                        <div className="flex items-start gap-3">
-                          {item.thumbnail_url && (
-                            <img
-                              src={item.thumbnail_url}
-                              alt={item.title}
-                              className="h-14 w-24 shrink-0 rounded object-cover"
-                            />
-                          )}
-                          <div className="min-w-0">
-                            <a
-                              href={item.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="line-clamp-2 font-medium text-zinc-100 hover:text-orange-400"
-                            >
-                              {item.title}
-                            </a>
-                            <div className="mt-1 flex flex-wrap gap-2 text-xs text-zinc-400">
-                              <span>{item.channel_name}</span>
-                              <span>·</span>
-                              <span>{fmtNum(item.view_count)} views</span>
-                              <span>·</span>
-                              <span className="uppercase">{item.language}</span>
-                              <span>·</span>
-                              <span className="text-zinc-500">{item.title_formula}</span>
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-3 py-3 font-bold text-orange-400">
-                        {item.outlier_score.toFixed(2)}x
-                      </td>
-                      <td className="px-3 py-3 text-zinc-200">
-                        {item.view_to_sub_ratio.toFixed(2)}x
-                      </td>
-                      <td className="px-3 py-3 text-emerald-400">
-                        +{fmtNum(item.views_per_24h)}/24h
-                      </td>
-                      <td className="px-3 py-3">
-                        <span className="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-300">
-                          {item.is_short ? "9:16 Short" : "16:9 Long"}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <button
-                          onClick={() => handleQueueOutlier(item.video_id)}
-                          className="rounded-md bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-100 hover:bg-orange-600"
-                        >
-                          Đưa vào hàng đợi phân tích
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+        )}
+        {error && (
+          <div className="mb-5 flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800 shadow-sm">
+            <span>{error}</span>
+            <button
+              onClick={() => setError("")}
+              className="text-xs font-semibold text-rose-600 hover:text-rose-900"
+            >
+              Đóng
+            </button>
           </div>
-        </section>
-      )}
+        )}
 
-      {/* TAB 2: DEEP DIVE PANEL */}
-      {activeTab === "deep-dive" && (
-        <section className="space-y-4">
-          {!selectedJob ? (
-            <div className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-8 text-center text-sm text-zinc-400">
-              Chọn một job trong tab <strong>Topic Backlog</strong> để xem Deep Dive (transcript, bình luận và xuất{" "}
-              <code>topic_brief.json</code>).
+        {/* KPI Summary Cards */}
+        <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+            <div className="text-xs font-medium text-slate-500">Video đột biến</div>
+            <div className="mt-1 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
+              {outliers.length}
             </div>
-          ) : (
-            <div className="space-y-4">
-              <div className="flex flex-col justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-900/60 p-4 sm:flex-row sm:items-center">
-                <div>
-                  <div className="text-xs text-zinc-400">
-                    Job #{selectedJob.id} · {selectedJob.status} · {selectedJob.channel_name}
-                  </div>
-                  <h2 className="text-lg font-semibold text-zinc-100">{selectedJob.title}</h2>
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    onClick={handleCopyBrief}
-                    className="rounded-md bg-orange-600 px-3 py-2 text-xs font-semibold text-white hover:bg-orange-500"
-                  >
-                    Copy topic_brief.json
-                  </button>
-                  <button
-                    onClick={handleDownloadBrief}
-                    className="rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800"
-                  >
-                    Tải topic_brief.json
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid gap-4 lg:grid-cols-2">
-                <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-4">
-                  <h3 className="mb-2 text-sm font-semibold text-zinc-200">Transcript sạch</h3>
-                  <pre className="max-h-96 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-zinc-300">
-                    {selectedJob.transcript_text || "(Chưa có transcript — chạy home-ip-worker để kéo)"}
-                  </pre>
-                </div>
-                <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-4">
-                  <h3 className="mb-2 text-sm font-semibold text-zinc-200">
-                    Bình luận nổi bật ({selectedJob.comments?.length || 0})
-                  </h3>
-                  <div className="max-h-96 space-y-2 overflow-y-auto text-xs">
-                    {(selectedJob.comments || []).length === 0 ? (
-                      <p className="text-zinc-500">(Chưa có bình luận)</p>
-                    ) : (
-                      (selectedJob.comments || []).map((c, idx) =>
-                        typeof c === "string" ? (
-                          <div key={idx} className="rounded bg-zinc-900 p-2 text-zinc-300">
-                            {c}
-                          </div>
-                        ) : (
-                          <div key={idx} className="rounded bg-zinc-900 p-2.5">
-                            <div className="mb-1 flex justify-between text-zinc-400">
-                              <span className="font-medium text-zinc-200">{c.author}</span>
-                              <span>{c.likes} likes</span>
-                            </div>
-                            <p className="text-zinc-300">{c.text}</p>
-                          </div>
-                        )
-                      )
-                    )}
-                  </div>
-                </div>
-              </div>
+          </div>
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+            <div className="text-xs font-medium text-slate-500">Outlier cao nhất</div>
+            <div className="mt-1 text-2xl font-bold tracking-tight text-orange-600 tabular-nums">
+              {topOutlierScore > 0 ? `${topOutlierScore.toFixed(1)}x` : "—"}
             </div>
-          )}
-        </section>
-      )}
+          </div>
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+            <div className="text-xs font-medium text-slate-500">Chờ Home-IP kéo</div>
+            <div className="mt-1 text-2xl font-bold tracking-tight text-amber-600 tabular-nums">
+              {needScrapeCount}
+            </div>
+          </div>
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+            <div className="text-xs font-medium text-slate-500">Sẵn sàng cho Strategist</div>
+            <div className="mt-1 text-2xl font-bold tracking-tight text-emerald-600 tabular-nums">
+              {readyCount}
+            </div>
+          </div>
+        </div>
 
-      {/* TAB 3: TOPIC BACKLOG */}
-      {activeTab === "backlog" && (
-        <section className="space-y-3">
-          <div className="flex justify-end">
-            <button
-              onClick={loadJobs}
-              className="rounded border border-zinc-700 px-3 py-1 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+        {/* TAB 1: OUTLIER FEED */}
+        {activeTab === "outliers" && (
+          <section className="space-y-4">
+            {/* Quick Manual URL Card */}
+            <form
+              onSubmit={handleManualUrlSubmit}
+              className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:flex-row sm:items-center"
             >
-              Làm mới hàng đợi
-            </button>
-          </div>
-          <div className="overflow-x-auto rounded-lg border border-zinc-800">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-zinc-900 text-xs uppercase text-zinc-400">
-                <tr>
-                  <th className="px-3 py-3">ID</th>
-                  <th className="px-4 py-3">Chủ đề / Video</th>
-                  <th className="px-3 py-3">Kênh đích (target_channel_id)</th>
-                  <th className="px-3 py-3">Trạng thái</th>
-                  <th className="px-4 py-3 text-right">Deep Dive</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-800 bg-zinc-950/60">
-                {jobs.map((job) => (
-                  <tr key={job.id} className="hover:bg-zinc-900/50">
-                    <td className="px-3 py-3 font-mono text-xs text-zinc-400">#{job.id}</td>
-                    <td className="px-4 py-3">
-                      <div className="font-medium text-zinc-100">{job.title || job.video_id}</div>
-                      <div className="text-xs text-zinc-400">
-                        {job.channel_name} · {job.language.toUpperCase()}
-                        {job.error_message ? (
-                          <span className="ml-2 text-red-400">Lỗi: {job.error_message}</span>
-                        ) : null}
-                      </div>
-                    </td>
-                    <td className="px-3 py-3">
-                      <div className="flex items-center gap-1">
-                        <input
-                          type="text"
-                          placeholder="vd: ch_vi_01"
-                          value={channelEdits[job.id] ?? ""}
-                          onChange={(e) =>
-                            setChannelEdits((prev) => ({ ...prev, [job.id]: e.target.value }))
-                          }
-                          className="w-32 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-100"
-                        />
-                        <button
-                          onClick={() =>
-                            handleUpdateJob(job.id, { target_channel_id: channelEdits[job.id] || "" })
-                          }
-                          className="rounded bg-zinc-800 px-2 py-1 text-xs text-zinc-200 hover:bg-zinc-700"
-                        >
-                          Lưu
-                        </button>
-                      </div>
-                    </td>
-                    <td className="px-3 py-3">
-                      <select
-                        value={job.status}
-                        onChange={(e) => handleUpdateJob(job.id, { status: e.target.value })}
-                        className="rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-100"
-                      >
-                        {JOB_STATUSES.map((st) => (
-                          <option key={st} value={st}>
-                            {st}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <button
-                        onClick={() => openDeepDive(job.id)}
-                        className="rounded-md bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-100 hover:bg-orange-600"
-                      >
-                        Mở Deep Dive
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
-
-      {/* TAB 4: SEED & CRON MANAGER */}
-      {activeTab === "seeds" && (
-        <section className="space-y-6">
-          <div className="flex flex-col gap-3 rounded-lg border border-zinc-800 bg-zinc-900/60 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <form onSubmit={handleCreateSeed} className="flex flex-wrap items-center gap-2">
-              <select
-                value={seedKind}
-                onChange={(e) => setSeedKind(e.target.value as "keyword" | "channel")}
-                className="rounded border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-sm text-zinc-100"
-              >
-                <option value="keyword">Từ khóa hạt giống</option>
-                <option value="channel">Channel ID đối thủ</option>
-              </select>
-              <input
-                type="text"
-                required
-                placeholder={seedKind === "keyword" ? "vd: dark psychology" : "vd: UC_xxx..."}
-                value={seedValue}
-                onChange={(e) => setSeedValue(e.target.value)}
-                className="w-60 rounded border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-sm text-zinc-100"
-              />
-              <select
-                value={seedLang}
-                onChange={(e) => setSeedLang(e.target.value)}
-                className="rounded border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-sm text-zinc-100"
-              >
-                <option value="en">EN</option>
-                <option value="vi">VI</option>
-                <option value="fr">FR</option>
-                <option value="es">ES</option>
-                <option value="ja">JA</option>
-              </select>
-              <button
-                type="submit"
-                className="rounded-md bg-orange-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-orange-500"
-              >
-                Thêm Seed
-              </button>
+              <div className="flex-1">
+                <input
+                  type="url"
+                  required
+                  placeholder="Dán URL YouTube bất kỳ để tạo job NEED_SCRAPE và test kéo bằng home-ip-worker..."
+                  value={manualUrl}
+                  onChange={(e) => setManualUrl(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 transition focus:border-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/5"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <select
+                  value={manualLang}
+                  onChange={(e) => setManualLang(e.target.value)}
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-700 focus:border-slate-400 focus:bg-white focus:outline-none"
+                >
+                  <option value="en">EN</option>
+                  <option value="vi">VI</option>
+                  <option value="fr">FR</option>
+                  <option value="es">ES</option>
+                  <option value="ja">JA</option>
+                </select>
+                <button
+                  type="submit"
+                  className="whitespace-nowrap rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 active:scale-[0.99]"
+                >
+                  + Đưa URL vào hàng đợi
+                </button>
+              </div>
             </form>
 
-            <button
-              onClick={handleTriggerHarvester}
-              disabled={runningHarvest}
-              className="rounded-md border border-orange-500 bg-orange-950/50 px-4 py-2 text-sm font-semibold text-orange-200 hover:bg-orange-900/60 disabled:opacity-50"
-            >
-              {runningHarvest ? "Đang quét..." : "Chạy quét thử (Harvester)"}
-            </button>
-          </div>
+            {/* Filter Bar */}
+            <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3 text-sm shadow-sm">
+              <label className="flex items-center gap-2 text-slate-600">
+                <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                  Ngôn ngữ
+                </span>
+                <select
+                  value={langFilter}
+                  onChange={(e) => setLangFilter(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-sm font-medium text-slate-800 focus:border-slate-400 focus:outline-none"
+                >
+                  <option value="">Tất cả</option>
+                  <option value="en">English (EN)</option>
+                  <option value="vi">Tiếng Việt (VI)</option>
+                </select>
+              </label>
 
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-4">
-              <h3 className="mb-3 text-sm font-semibold text-zinc-200">Danh sách Seeds ({seeds.length})</h3>
-              <div className="space-y-2 text-sm">
-                {seeds.map((s) => (
-                  <div
-                    key={s.id}
-                    className="flex items-center justify-between rounded border border-zinc-800 bg-zinc-900/60 px-3 py-2"
-                  >
-                    <div>
-                      <span className="mr-2 rounded bg-zinc-800 px-1.5 py-0.5 text-xs uppercase text-orange-300">
-                        {s.kind}
+              <label className="flex items-center gap-2 text-slate-600">
+                <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                  Định dạng
+                </span>
+                <select
+                  value={formatFilter}
+                  onChange={(e) => setFormatFilter(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-sm font-medium text-slate-800 focus:border-slate-400 focus:outline-none"
+                >
+                  <option value="">Tất cả (16:9 & 9:16)</option>
+                  <option value="true">Shorts (9:16)</option>
+                  <option value="false">Long-form (16:9)</option>
+                </select>
+              </label>
+
+              <label className="flex items-center gap-2 text-slate-600">
+                <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                  Outlier &ge;
+                </span>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  value={minScore}
+                  onChange={(e) => setMinScore(Number(e.target.value) || 0)}
+                  className="w-20 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-sm font-medium text-slate-800 tabular-nums focus:border-slate-400 focus:outline-none"
+                />
+              </label>
+
+              <button
+                onClick={loadOutliers}
+                className="ml-auto rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+              >
+                Làm mới
+              </button>
+            </div>
+
+            {/* Outliers Table */}
+            <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="px-5 py-3.5">Video & Kênh</th>
+                      <th className="px-3 py-3.5">Outlier</th>
+                      <th className="px-3 py-3.5">View / Sub</th>
+                      <th className="px-3 py-3.5">View / 24h</th>
+                      <th className="px-3 py-3.5">Định dạng</th>
+                      <th className="px-5 py-3.5 text-right">Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {outliers.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="px-5 py-12 text-center text-slate-400">
+                          Không có video đột biến nào khớp bộ lọc hiện tại.
+                        </td>
+                      </tr>
+                    ) : (
+                      outliers.map((item) => (
+                        <tr
+                          key={item.video_id}
+                          className="transition-colors hover:bg-slate-50/80"
+                        >
+                          <td className="px-5 py-3.5">
+                            <div className="flex items-start gap-3.5">
+                              {item.thumbnail_url && (
+                                <img
+                                  src={item.thumbnail_url}
+                                  alt={item.title}
+                                  className="h-14 w-24 shrink-0 rounded-lg border border-slate-200 object-cover"
+                                />
+                              )}
+                              <div className="min-w-0">
+                                <a
+                                  href={item.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="line-clamp-2 font-semibold text-slate-900 transition hover:text-orange-600"
+                                >
+                                  {item.title}
+                                </a>
+                                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                                  <span className="font-medium text-slate-700">
+                                    {item.channel_name}
+                                  </span>
+                                  <span>·</span>
+                                  <span className="tabular-nums">
+                                    {fmtNum(item.view_count)} views
+                                  </span>
+                                  <span>·</span>
+                                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-600">
+                                    {item.language}
+                                  </span>
+                                  {item.title_formula && item.title_formula !== "Unclassified" && (
+                                    <span className="rounded bg-orange-50 px-1.5 py-0.5 text-[10px] font-medium text-orange-700">
+                                      {item.title_formula}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-3 py-3.5">
+                            <span className="inline-flex items-center rounded-lg bg-orange-50 px-2.5 py-1 text-sm font-bold text-orange-700 tabular-nums ring-1 ring-inset ring-orange-200/70">
+                              {item.outlier_score.toFixed(2)}x
+                            </span>
+                          </td>
+                          <td className="px-3 py-3.5 font-medium text-slate-700 tabular-nums">
+                            {item.view_to_sub_ratio.toFixed(2)}x
+                          </td>
+                          <td className="px-3 py-3.5 font-semibold text-emerald-700 tabular-nums">
+                            +{fmtNum(item.views_per_24h)}/24h
+                          </td>
+                          <td className="px-3 py-3.5">
+                            <span
+                              className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                                item.is_short
+                                  ? "bg-sky-50 text-sky-700 ring-1 ring-inset ring-sky-200"
+                                  : "bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-200"
+                              }`}
+                            >
+                              {item.is_short ? "9:16 Short" : "16:9 Long"}
+                            </span>
+                          </td>
+                          <td className="px-5 py-3.5 text-right">
+                            <button
+                              onClick={() => handleQueueOutlier(item.video_id)}
+                              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 shadow-sm transition hover:border-slate-900 hover:bg-slate-900 hover:text-white"
+                            >
+                              Đưa vào hàng đợi phân tích
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* TAB 2: DEEP DIVE PANEL */}
+        {activeTab === "deep-dive" && (
+          <section className="space-y-4">
+            {!selectedJob ? (
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center shadow-sm">
+                <p className="text-sm font-medium text-slate-600">
+                  Chưa chọn job nào để xem Deep Dive.
+                </p>
+                <p className="mt-1 text-xs text-slate-400">
+                  Mở tab <strong>Topic Backlog</strong> và bấm <strong>Mở Deep Dive</strong> trên bất kỳ job nào để đọc transcript, bình luận và xuất{" "}
+                  <code>topic_brief.json</code>.
+                </p>
+                <button
+                  onClick={() => setActiveTab("backlog")}
+                  className="mt-4 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                >
+                  Đi tới Topic Backlog
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm sm:flex-row sm:items-center">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                      <span className="font-mono font-semibold text-slate-700">
+                        Job #{selectedJob.id}
                       </span>
-                      <span className="font-medium text-zinc-100">{s.value}</span>
-                      <span className="ml-2 text-xs uppercase text-zinc-400">({s.language})</span>
-                      {s.last_status && (
-                        <div className="text-xs text-zinc-500">Trạng thái: {s.last_status}</div>
-                      )}
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                          STATUS_BADGE_STYLE[selectedJob.status] ||
+                          "bg-slate-100 text-slate-700 border-slate-200"
+                        }`}
+                      >
+                        {selectedJob.status}
+                      </span>
+                      <span>·</span>
+                      <span>{selectedJob.channel_name}</span>
                     </div>
+                    <h2 className="mt-1.5 text-lg font-bold text-slate-900">
+                      {selectedJob.title}
+                    </h2>
+                  </div>
+                  <div className="flex shrink-0 gap-2">
                     <button
-                      onClick={() => handleDeleteSeed(s.id)}
-                      className="text-xs text-red-400 hover:text-red-300"
+                      onClick={handleCopyBrief}
+                      className="rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-800"
                     >
-                      Xóa
+                      Copy topic_brief.json
+                    </button>
+                    <button
+                      onClick={handleDownloadBrief}
+                      className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50"
+                    >
+                      Tải JSON
                     </button>
                   </div>
-                ))}
+                </div>
+
+                <div className="grid gap-4 lg:grid-cols-2">
+                  <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
+                    <h3 className="mb-3 text-sm font-bold text-slate-900">
+                      Transcript sạch
+                    </h3>
+                    <div className="max-h-[28rem] overflow-y-auto rounded-xl border border-slate-100 bg-slate-50 p-4">
+                      <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-slate-700">
+                        {selectedJob.transcript_text ||
+                          "(Chưa có transcript — hãy chạy home-ip-worker --once để kéo từ YouTube)"}
+                      </pre>
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
+                    <h3 className="mb-3 text-sm font-bold text-slate-900">
+                      Bình luận nổi bật ({selectedJob.comments?.length || 0})
+                    </h3>
+                    <div className="max-h-[28rem] space-y-2.5 overflow-y-auto pr-1 text-sm">
+                      {(selectedJob.comments || []).length === 0 ? (
+                        <p className="rounded-xl border border-slate-100 bg-slate-50 p-4 text-xs text-slate-400">
+                          (Chưa có bình luận)
+                        </p>
+                      ) : (
+                        (selectedJob.comments || []).map((c, idx) =>
+                          typeof c === "string" ? (
+                            <div
+                              key={idx}
+                              className="rounded-xl border border-slate-100 bg-slate-50 p-3 text-slate-700"
+                            >
+                              {c}
+                            </div>
+                          ) : (
+                            <div
+                              key={idx}
+                              className="rounded-xl border border-slate-100 bg-slate-50 p-3.5"
+                            >
+                              <div className="mb-1 flex items-center justify-between text-xs">
+                                <span className="font-semibold text-slate-900">
+                                  {c.author}
+                                </span>
+                                <span className="rounded-full bg-white px-2 py-0.5 font-medium text-slate-500 ring-1 ring-slate-200/70 tabular-nums">
+                                  {c.likes} likes
+                                </span>
+                              </div>
+                              <p className="text-xs leading-relaxed text-slate-700">
+                                {c.text}
+                              </p>
+                            </div>
+                          )
+                        )
+                      )}
+                    </div>
+                  </div>
+                </div>
               </div>
+            )}
+          </section>
+        )}
+
+        {/* TAB 3: TOPIC BACKLOG */}
+        {activeTab === "backlog" && (
+          <section className="space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="text-xs text-slate-500">
+                Quản lý luồng từ <code>NEED_SCRAPE</code> &rarr; <code>READY_FOR_AGENT</code>{" "}
+                &rarr; <code>RENDERING</code> &rarr; <code>DONE</code>
+              </p>
+              <button
+                onClick={loadJobs}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
+              >
+                Làm mới hàng đợi
+              </button>
             </div>
 
-            <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-4">
-              <h3 className="mb-3 text-sm font-semibold text-zinc-200">Lịch sử quét gần nhất</h3>
-              <div className="space-y-2 text-xs">
-                {runs.length === 0 ? (
-                  <p className="text-zinc-500">Chưa có lịch sử quét.</p>
-                ) : (
-                  runs.map((r) => (
-                    <div key={r.id} className="rounded border border-zinc-800 bg-zinc-900/60 p-2.5">
-                      <div className="flex justify-between font-medium text-zinc-200">
-                        <span>
-                          Run #{r.id} · {r.status}
-                        </span>
-                        <span className="text-zinc-400">{r.started_at.slice(0, 19).replace("T", " ")}</span>
-                      </div>
-                      <p className="mt-1 text-zinc-400">{r.message}</p>
-                    </div>
-                  ))
-                )}
+            <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="px-4 py-3.5">ID</th>
+                      <th className="px-4 py-3.5">Chủ đề / Video</th>
+                      <th className="px-3 py-3.5">Kênh đích (target_channel_id)</th>
+                      <th className="px-3 py-3.5">Trạng thái</th>
+                      <th className="px-4 py-3.5 text-right">Deep Dive</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {jobs.map((job) => (
+                      <tr key={job.id} className="transition-colors hover:bg-slate-50/80">
+                        <td className="px-4 py-3.5 font-mono text-xs font-semibold text-slate-500">
+                          #{job.id}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <div className="font-semibold text-slate-900">
+                            {job.title || job.video_id}
+                          </div>
+                          <div className="mt-0.5 text-xs text-slate-500">
+                            {job.channel_name} ·{" "}
+                            <span className="uppercase">{job.language}</span>
+                            {job.error_message ? (
+                              <span className="ml-2 font-medium text-rose-600">
+                                Lỗi: {job.error_message}
+                              </span>
+                            ) : null}
+                          </div>
+                        </td>
+                        <td className="px-3 py-3.5">
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              placeholder="vd: ch_vi_01"
+                              value={channelEdits[job.id] ?? ""}
+                              onChange={(e) =>
+                                setChannelEdits((prev) => ({
+                                  ...prev,
+                                  [job.id]: e.target.value,
+                                }))
+                              }
+                              className="w-36 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-800 focus:border-slate-400 focus:bg-white focus:outline-none"
+                            />
+                            <button
+                              onClick={() =>
+                                handleUpdateJob(job.id, {
+                                  target_channel_id: channelEdits[job.id] || "",
+                                })
+                              }
+                              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                            >
+                              Lưu
+                            </button>
+                          </div>
+                        </td>
+                        <td className="px-3 py-3.5">
+                          <select
+                            value={job.status}
+                            onChange={(e) =>
+                              handleUpdateJob(job.id, { status: e.target.value })
+                            }
+                            className={`rounded-lg border px-2.5 py-1 text-xs font-semibold focus:outline-none ${
+                              STATUS_BADGE_STYLE[job.status] ||
+                              "bg-slate-50 text-slate-700 border-slate-200"
+                            }`}
+                          >
+                            {JOB_STATUSES.map((st) => (
+                              <option
+                                key={st}
+                                value={st}
+                                className="bg-white text-slate-900"
+                              >
+                                {st}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="px-4 py-3.5 text-right">
+                          <button
+                            onClick={() => openDeepDive(job.id)}
+                            className="rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-800"
+                          >
+                            Mở Deep Dive
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
-          </div>
-        </section>
-      )}
+          </section>
+        )}
+
+        {/* TAB 4: SEED & CRON MANAGER */}
+        {activeTab === "seeds" && (
+          <section className="space-y-5">
+            <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm lg:flex-row lg:items-center lg:justify-between">
+              <form
+                onSubmit={handleCreateSeed}
+                className="flex flex-wrap items-center gap-2"
+              >
+                <select
+                  value={seedKind}
+                  onChange={(e) =>
+                    setSeedKind(e.target.value as "keyword" | "channel")
+                  }
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-700 focus:border-slate-400 focus:bg-white focus:outline-none"
+                >
+                  <option value="keyword">Từ khóa hạt giống</option>
+                  <option value="channel">Channel ID đối thủ</option>
+                </select>
+                <input
+                  type="text"
+                  required
+                  placeholder={
+                    seedKind === "keyword" ? "vd: dark psychology" : "vd: UC_xxx..."
+                  }
+                  value={seedValue}
+                  onChange={(e) => setSeedValue(e.target.value)}
+                  className="w-64 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-slate-400 focus:bg-white focus:outline-none"
+                />
+                <select
+                  value={seedLang}
+                  onChange={(e) => setSeedLang(e.target.value)}
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-700"
+                >
+                  <option value="en">EN</option>
+                  <option value="vi">VI</option>
+                  <option value="fr">FR</option>
+                  <option value="es">ES</option>
+                  <option value="ja">JA</option>
+                </select>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800"
+                >
+                  + Thêm Seed
+                </button>
+              </form>
+
+              <button
+                onClick={handleTriggerHarvester}
+                disabled={runningHarvest}
+                className="rounded-xl bg-orange-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-orange-500 disabled:opacity-50"
+              >
+                {runningHarvest ? "Đang quét..." : "Chạy quét thử (Harvester)"}
+              </button>
+            </div>
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
+                <h3 className="mb-3 text-sm font-bold text-slate-900">
+                  Danh sách Seeds ({seeds.length})
+                </h3>
+                <div className="space-y-2.5 text-sm">
+                  {seeds.map((s) => (
+                    <div
+                      key={s.id}
+                      className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3.5 py-2.5"
+                    >
+                      <div>
+                        <span className="mr-2 rounded-md bg-white px-2 py-0.5 text-[11px] font-semibold uppercase text-orange-700 ring-1 ring-slate-200">
+                          {s.kind}
+                        </span>
+                        <span className="font-semibold text-slate-900">{s.value}</span>
+                        <span className="ml-2 text-xs font-medium uppercase text-slate-400">
+                          {s.language}
+                        </span>
+                        {s.last_status && (
+                          <div className="mt-0.5 text-xs text-slate-500">
+                            Trạng thái: {s.last_status}
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        onClick={() => handleDeleteSeed(s.id)}
+                        className="rounded-lg px-2 py-1 text-xs font-semibold text-rose-600 transition hover:bg-rose-50"
+                      >
+                        Xóa
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
+                <h3 className="mb-3 text-sm font-bold text-slate-900">
+                  Lịch sử quét gần nhất
+                </h3>
+                <div className="space-y-2.5 text-xs">
+                  {runs.length === 0 ? (
+                    <p className="text-slate-400">Chưa có lịch sử quét.</p>
+                  ) : (
+                    runs.map((r) => (
+                      <div
+                        key={r.id}
+                        className="rounded-xl border border-slate-100 bg-slate-50 p-3"
+                      >
+                        <div className="flex items-center justify-between font-semibold text-slate-800">
+                          <span>
+                            Run #{r.id} · {r.status}
+                          </span>
+                          <span className="font-normal text-slate-400 tabular-nums">
+                            {r.started_at.slice(0, 19).replace("T", " ")}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-slate-600">{r.message}</p>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+      </main>
     </div>
   );
 }
