@@ -1,0 +1,16 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+
+COPY requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r /app/requirements.txt
+
+COPY 01-skills-and-governance/schemas /app/01-skills-and-governance/schemas
+COPY 01-skills-and-governance/skills-official /app/01-skills-and-governance/skills-official
+COPY 02-research-vps /app/02-research-vps
+
+ENV PYTHONPATH=/app/02-research-vps/backend-api
+ENV RESEARCH_DB_PATH=/app/_runtime/research.db
+
+EXPOSE 8000
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]

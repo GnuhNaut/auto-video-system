@@ -1,0 +1,30 @@
+services:
+  backend:
+    build:
+      context: ../..
+      dockerfile: 02-research-vps/deploy/Dockerfile.backend
+    container_name: auto-video-research-api
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - ../../.env
+    environment:
+      RESEARCH_DB_PATH: /app/_runtime/research.db
+      CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+    volumes:
+      - ../../_runtime:/app/_runtime
+
+  frontend:
+    build:
+      context: ../..
+      dockerfile: 02-research-vps/deploy/Dockerfile.frontend
+      args:
+        NEXT_PUBLIC_API_URL: ${VPS_API_URL:-http://localhost:8000}
+        NEXT_PUBLIC_API_SECRET: ${VPS_API_SECRET:-change_me_secret}
+    container_name: auto-video-research-dashboard
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend

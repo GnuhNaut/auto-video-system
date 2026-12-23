@@ -1,0 +1,54 @@
+{
+  "$defs": {
+    "WordTiming": {
+      "additionalProperties": false,
+      "properties": {
+        "word": {
+          "minLength": 1,
+          "title": "Word",
+          "type": "string"
+        },
+        "start": {
+          "minimum": 0.0,
+          "title": "Start",
+          "type": "number"
+        },
+        "end": {
+          "minimum": 0.0,
+          "title": "End",
+          "type": "number"
+        }
+      },
+      "required": [
+        "word",
+        "start",
+        "end"
+      ],
+      "title": "WordTiming",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Schema 3: alignment.json — word-level timestamps produced by WhisperX.",
+  "properties": {
+    "duration_sec": {
+      "exclusiveMinimum": 0.0,
+      "title": "Duration Sec",
+      "type": "number"
+    },
+    "words": {
+      "items": {
+        "$ref": "#/$defs/WordTiming"
+      },
+      "minItems": 1,
+      "title": "Words",
+      "type": "array"
+    }
+  },
+  "required": [
+    "duration_sec",
+    "words"
+  ],
+  "title": "AlignmentDocument",
+  "type": "object"
+}

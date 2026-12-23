@@ -18,11 +18,13 @@ ALLOWED_ROOT_FILES = {
     ".gitignore",
     ".env.example",
     "README.md",
+    "requirements.txt",
     "system-prompt-giai-đoạn-1.md",
 }
 
 ALLOWED_ROOT_DIRS = {
     "scripts",
+    "system-prompt",
     "_sandbox",
     "_runtime",
     "01-skills-and-governance",

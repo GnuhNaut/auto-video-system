@@ -1,0 +1,88 @@
+{
+  "$defs": {
+    "AudioMetrics": {
+      "additionalProperties": false,
+      "properties": {
+        "integrated_lufs": {
+          "title": "Integrated Lufs",
+          "type": "number"
+        },
+        "true_peak_dbtp": {
+          "title": "True Peak Dbtp",
+          "type": "number"
+        },
+        "duration_sec": {
+          "exclusiveMinimum": 0.0,
+          "title": "Duration Sec",
+          "type": "number"
+        },
+        "metadata_stripped": {
+          "default": true,
+          "title": "Metadata Stripped",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "integrated_lufs",
+        "true_peak_dbtp",
+        "duration_sec"
+      ],
+      "title": "AudioMetrics",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Schema 5: audit_log.json — episode QA & diagnostic ledger for QA Auditor.",
+  "properties": {
+    "episode_id": {
+      "minLength": 1,
+      "title": "Episode Id",
+      "type": "string"
+    },
+    "source_outlier_id": {
+      "minLength": 1,
+      "title": "Source Outlier Id",
+      "type": "string"
+    },
+    "hook_formula_id": {
+      "minLength": 1,
+      "title": "Hook Formula Id",
+      "type": "string"
+    },
+    "hook_score": {
+      "maximum": 100.0,
+      "minimum": 0.0,
+      "title": "Hook Score",
+      "type": "number"
+    },
+    "title_thumb_lint_passed": {
+      "title": "Title Thumb Lint Passed",
+      "type": "boolean"
+    },
+    "loop_check_passed": {
+      "title": "Loop Check Passed",
+      "type": "boolean"
+    },
+    "visual_qa_flags": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Visual Qa Flags",
+      "type": "array"
+    },
+    "audio_metrics": {
+      "$ref": "#/$defs/AudioMetrics"
+    }
+  },
+  "required": [
+    "episode_id",
+    "source_outlier_id",
+    "hook_formula_id",
+    "hook_score",
+    "title_thumb_lint_passed",
+    "loop_check_passed",
+    "audio_metrics"
+  ],
+  "title": "AuditLogDocument",
+  "type": "object"
+}

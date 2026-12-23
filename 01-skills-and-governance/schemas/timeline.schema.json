@@ -1,0 +1,175 @@
+{
+  "$defs": {
+    "TimelineSceneTrack": {
+      "additionalProperties": false,
+      "properties": {
+        "scene_id": {
+          "minLength": 1,
+          "title": "Scene Id",
+          "type": "string"
+        },
+        "start_frame": {
+          "minimum": 0,
+          "title": "Start Frame",
+          "type": "integer"
+        },
+        "duration_frames": {
+          "exclusiveMinimum": 0,
+          "title": "Duration Frames",
+          "type": "integer"
+        },
+        "asset_path": {
+          "minLength": 1,
+          "title": "Asset Path",
+          "type": "string"
+        },
+        "transition": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Transition"
+        }
+      },
+      "required": [
+        "scene_id",
+        "start_frame",
+        "duration_frames",
+        "asset_path"
+      ],
+      "title": "TimelineSceneTrack",
+      "type": "object"
+    },
+    "TimelineSfxEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "sfx_tag": {
+          "minLength": 1,
+          "title": "Sfx Tag",
+          "type": "string"
+        },
+        "start_frame": {
+          "minimum": 0,
+          "title": "Start Frame",
+          "type": "integer"
+        },
+        "volume_db": {
+          "default": -6.0,
+          "title": "Volume Db",
+          "type": "number"
+        }
+      },
+      "required": [
+        "sfx_tag",
+        "start_frame"
+      ],
+      "title": "TimelineSfxEvent",
+      "type": "object"
+    },
+    "TimelineSubtitleTrack": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "start_frame": {
+          "minimum": 0,
+          "title": "Start Frame",
+          "type": "integer"
+        },
+        "end_frame": {
+          "exclusiveMinimum": 0,
+          "title": "End Frame",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "text",
+        "start_frame",
+        "end_frame"
+      ],
+      "title": "TimelineSubtitleTrack",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Schema 4: timeline.json — master frame map consumed by Remotion compositor.",
+  "properties": {
+    "fps": {
+      "exclusiveMinimum": 0,
+      "title": "Fps",
+      "type": "integer"
+    },
+    "width": {
+      "exclusiveMinimum": 0,
+      "title": "Width",
+      "type": "integer"
+    },
+    "height": {
+      "exclusiveMinimum": 0,
+      "title": "Height",
+      "type": "integer"
+    },
+    "total_frames": {
+      "exclusiveMinimum": 0,
+      "title": "Total Frames",
+      "type": "integer"
+    },
+    "audio_path": {
+      "minLength": 1,
+      "title": "Audio Path",
+      "type": "string"
+    },
+    "bgm_path": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Bgm Path"
+    },
+    "scenes": {
+      "items": {
+        "$ref": "#/$defs/TimelineSceneTrack"
+      },
+      "minItems": 1,
+      "title": "Scenes",
+      "type": "array"
+    },
+    "subtitles": {
+      "items": {
+        "$ref": "#/$defs/TimelineSubtitleTrack"
+      },
+      "title": "Subtitles",
+      "type": "array"
+    },
+    "sfx_events": {
+      "items": {
+        "$ref": "#/$defs/TimelineSfxEvent"
+      },
+      "title": "Sfx Events",
+      "type": "array"
+    }
+  },
+  "required": [
+    "fps",
+    "width",
+    "height",
+    "total_frames",
+    "audio_path",
+    "scenes"
+  ],
+  "title": "TimelineDocument",
+  "type": "object"
+}

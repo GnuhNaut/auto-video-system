@@ -45,7 +45,7 @@ _runtime/agent-profiles/**
 *.tmp
 *.log
 test_*
-!scripts/tests/test_*
+!**/tests/test_*
 
 # Python
 __pycache__/

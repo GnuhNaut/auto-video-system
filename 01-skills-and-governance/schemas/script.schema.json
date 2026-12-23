@@ -1,0 +1,114 @@
+{
+  "$defs": {
+    "ScriptScene": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "visual_cue": {
+          "minLength": 1,
+          "title": "Visual Cue",
+          "type": "string"
+        },
+        "sfx_tag": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sfx Tag"
+        },
+        "estimated_sec": {
+          "exclusiveMinimum": 0.0,
+          "title": "Estimated Sec",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "visual_cue",
+        "estimated_sec"
+      ],
+      "title": "ScriptScene",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Schema 2: script.json — structured episode script with hook & loop verification.",
+  "properties": {
+    "episode_id": {
+      "minLength": 1,
+      "title": "Episode Id",
+      "type": "string"
+    },
+    "channel_id": {
+      "minLength": 1,
+      "title": "Channel Id",
+      "type": "string"
+    },
+    "aspect_ratio": {
+      "enum": [
+        "16:9",
+        "9:16"
+      ],
+      "title": "Aspect Ratio",
+      "type": "string"
+    },
+    "language": {
+      "maxLength": 16,
+      "minLength": 2,
+      "title": "Language",
+      "type": "string"
+    },
+    "hook_formula_id": {
+      "description": "Formula ID from youtube-agent-skill hooks.json.",
+      "minLength": 1,
+      "title": "Hook Formula Id",
+      "type": "string"
+    },
+    "hook_score": {
+      "maximum": 100.0,
+      "minimum": 0.0,
+      "title": "Hook Score",
+      "type": "number"
+    },
+    "loop_check_passed": {
+      "description": "2-way seamless loop check result (mandatory for 9:16).",
+      "title": "Loop Check Passed",
+      "type": "boolean"
+    },
+    "scenes": {
+      "items": {
+        "$ref": "#/$defs/ScriptScene"
+      },
+      "minItems": 1,
+      "title": "Scenes",
+      "type": "array"
+    }
+  },
+  "required": [
+    "episode_id",
+    "channel_id",
+    "aspect_ratio",
+    "language",
+    "hook_formula_id",
+    "hook_score",
+    "loop_check_passed",
+    "scenes"
+  ],
+  "title": "ScriptDocument",
+  "type": "object"
+}
