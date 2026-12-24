@@ -132,3 +132,89 @@ def test_script_gate_vietnamese_gloss_warning_and_seo_flag(tmp_path: Path) -> No
     assert rep_gloss["hook_result"]["verdict"] >= 55
     assert rep_gloss["status"] == "FAILED"
     assert any("spoken_keyword_in_first_10s" in r for r in rep_gloss["reasons"])
+
+
+def test_script_gate_blocks_football_banned_words(tmp_path: Path) -> None:
+    # Create isolated channel seo-template.json with football policy banned_words
+    ch_dir = tmp_path / "01-skills-and-governance" / "channels" / "football_reels_vi"
+    ch_dir.mkdir(parents=True)
+    (ch_dir / "seo-template.json").write_text(
+        json.dumps(
+            {
+                "channel_id": "football_reels_vi",
+                "banned_words": [
+                    "kèo",
+                    "nhà cái",
+                    "cá độ",
+                    "tài xỉu",
+                    "handicap",
+                    "kèo chấp",
+                    "xuống tiền",
+                    "tất tay",
+                    "bóng rung",
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    # 1. Script containing banned words in title, thumbnail, and spoken text -> FAILED
+    s_bad = _write_script(
+        tmp_path / "script_bad.json",
+        {
+            "channel_id": "football_reels_vi",
+            "language": "vi",
+            "title": "Soi kèo chấp CAHN tối nay cực chuẩn",
+            "thumbnail_text": "TẤT TAY",
+            "hook_en_gloss": "97% of you quit your channel before video 30 because you lose viewers at second 3.",
+            "scenes": [
+                {
+                    "id": "s01",
+                    "text": "Hôm nay nhà cái ra mức tài xỉu rất đáng chú ý cho trận này.",
+                    "visual_cue": "Card",
+                    "estimated_sec": 3.5,
+                },
+                {
+                    "id": "s02",
+                    "text": "Theo dõi phân tích chiến thuật ở cuối trận để biết câu trả lời.",
+                    "visual_cue": "Card 2",
+                    "estimated_sec": 3.5,
+                },
+            ],
+        },
+    )
+    rep_bad = script_gate.evaluate_script(s_bad, min_hook_score=55.0, project_root=tmp_path)
+    assert rep_bad["status"] == "FAILED"
+    assert rep_bad["banned_words_check"]["passed"] is False
+    found_words = {m["word"] for m in rep_bad["banned_words_check"]["matches"]}
+    assert {"kèo", "kèo chấp", "tất tay", "nhà cái", "tài xỉu"}.issubset(found_words)
+
+    # 2. Clean football analysis script -> PASSED
+    s_ok = _write_script(
+        tmp_path / "script_ok.json",
+        {
+            "channel_id": "football_reels_vi",
+            "language": "vi",
+            "title": "CAHN buộc thắng 5 bàn trước Bắc Ninh để lấy ngôi đầu",
+            "thumbnail_text": "SOI CHIẾN THUẬT",
+            "hook_en_gloss": "97% of you quit your channel before video 30 because you lose viewers at second 3.",
+            "scenes": [
+                {
+                    "id": "s01",
+                    "text": "CAHN phải thắng cách biệt 5 bàn trước Bắc Ninh mới vượt được Nam Định.",
+                    "visual_cue": "Card",
+                    "estimated_sec": 3.5,
+                },
+                {
+                    "id": "s02",
+                    "text": "Áp lực bàn thắng sân khách chính là lý do khiến trận đấu này căng thẳng.",
+                    "visual_cue": "Card 2",
+                    "estimated_sec": 3.5,
+                },
+            ],
+        },
+    )
+    rep_ok = script_gate.evaluate_script(s_ok, min_hook_score=55.0, project_root=tmp_path)
+    assert rep_ok["banned_words_check"]["passed"] is True
+    assert rep_ok["status"] == "PASSED", f"Unexpected failure: {rep_ok['reasons']}"

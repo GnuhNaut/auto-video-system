@@ -17,6 +17,7 @@ import json
 import re
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -77,10 +78,19 @@ def run_hookscore(hook_text: str) -> dict[str, Any]:
     return rows[0]
 
 
-def run_title_lint(title: str, thumb: str | None = None) -> dict[str, Any]:
-    args = ["--title", title, "--json"]
-    if thumb and thumb.strip():
-        args.extend(["--thumb", thumb.strip()])
+def _fold_ascii_for_title_lint(text: str) -> str:
+    """Fold Vietnamese diacritics to ASCII so title.py's [a-z0-9']+ regex counts words accurately."""
+    replaced = text.replace("đ", "d").replace("Đ", "D")
+    nfd = unicodedata.normalize("NFKD", replaced)
+    return nfd.encode("ascii", "ignore").decode("ascii")
+
+
+def run_title_lint(title: str, thumb: str | None = None, *, language: str = "en") -> dict[str, Any]:
+    lint_title = _fold_ascii_for_title_lint(title) if language.startswith("vi") else title
+    lint_thumb = _fold_ascii_for_title_lint(thumb) if (thumb and language.startswith("vi")) else thumb
+    args = ["--title", lint_title, "--json"]
+    if lint_thumb and lint_thumb.strip():
+        args.extend(["--thumb", lint_thumb.strip()])
     rows = _run_official_tool(TITLE_PY, args)
     if not isinstance(rows, list) or not rows:
         raise RuntimeError("title.py returned empty result")
@@ -118,11 +128,54 @@ def check_seamless_loop(script: ScriptDocument) -> dict[str, Any]:
     return {"applicable": True, "passed": len(issues) == 0, "issues": issues}
 
 
+def load_channel_banned_words(channel_id: str, project_root: Path = PROJECT_ROOT) -> list[str]:
+    channels_dir = project_root / "01-skills-and-governance" / "channels"
+    candidate = channels_dir / channel_id / "seo-template.json"
+    if not candidate.is_file():
+        candidate = channels_dir / "_template" / "seo-template.json"
+    if not candidate.is_file():
+        return []
+    data = json.loads(candidate.read_text(encoding="utf-8"))
+    raw = data.get("banned_words") or []
+    return [str(w).strip() for w in raw if str(w).strip()]
+
+
+def check_banned_words(
+    script: ScriptDocument,
+    *,
+    project_root: Path = PROJECT_ROOT,
+) -> dict[str, Any]:
+    """Check title, thumbnail_text, and all scenes against channel seo-template banned_words."""
+    banned = load_channel_banned_words(script.channel_id, project_root=project_root)
+    if not banned:
+        return {"checked_count": 0, "passed": True, "matches": []}
+
+    fields: list[tuple[str, str]] = [
+        ("title", script.title or ""),
+        ("thumbnail_text", script.thumbnail_text or ""),
+    ]
+    for scene in script.scenes:
+        fields.append((f"scenes[{scene.id}].text", scene.text or ""))
+        if scene.on_screen_text:
+            fields.append((f"scenes[{scene.id}].on_screen_text", scene.on_screen_text))
+
+    matches: list[dict[str, str]] = []
+    for word in banned:
+        # Unicode-aware boundary match so accented Vietnamese words match accurately
+        pattern = re.compile(rf"(?<!\w){re.escape(word)}(?!\w)", re.IGNORECASE | re.UNICODE)
+        for field_name, content in fields:
+            if content and pattern.search(content):
+                matches.append({"word": word, "field": field_name})
+
+    return {"checked_count": len(banned), "passed": len(matches) == 0, "matches": matches}
+
+
 def evaluate_script(
     script_path: Path,
     *,
     output_report_path: Path | None = None,
     min_hook_score: float = 55.0,
+    project_root: Path = PROJECT_ROOT,
 ) -> dict[str, Any]:
     """Validate script.json and run all automated Stage 1 checks."""
     raw = json.loads(script_path.read_text(encoding="utf-8"))
@@ -171,7 +224,11 @@ def evaluate_script(
     if not script.title.strip():
         reasons.append("Missing video title for title.py packaging lint.")
     else:
-        title_res = run_title_lint(script.title.strip(), script.thumbnail_text.strip() or None)
+        title_res = run_title_lint(
+            script.title.strip(),
+            script.thumbnail_text.strip() or None,
+            language=lang,
+        )
         for issue_code, issue_msg in title_res.get("issues", []):
             if issue_code in {"duplicate", "thumb-length", "length", "shouting"}:
                 reasons.append(f"title.py [{issue_code}]: {issue_msg}")
@@ -180,6 +237,14 @@ def evaluate_script(
     loop_res = check_seamless_loop(script)
     if not loop_res["passed"]:
         reasons.extend(loop_res["issues"])
+
+    # 5. Channel policy banned_words check (e.g. football betting compliance)
+    banned_res = check_banned_words(script, project_root=project_root)
+    if not banned_res["passed"]:
+        for m in banned_res["matches"]:
+            reasons.append(
+                f"Policy banned_words violation: found '{m['word']}' in {m['field']}."
+            )
 
     status = "PASSED" if not reasons else "FAILED"
     report = {
@@ -194,6 +259,7 @@ def evaluate_script(
         "spoken_keyword_in_first_10s": script.spoken_keyword_in_first_10s,
         "title_lint_result": title_res,
         "loop_check": loop_res,
+        "banned_words_check": banned_res,
         "warnings": warnings,
         "reasons": reasons,
     }

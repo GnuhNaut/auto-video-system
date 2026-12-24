@@ -1,0 +1,56 @@
+{
+  "schema_version": "1.0",
+  "channel_id": "football_reels_vi",
+  "aspect_ratio": "9:16",
+  "supported_aspect_ratios": [
+    "16:9",
+    "9:16"
+  ],
+  "language": "vi",
+  "supported_languages": [
+    "vi",
+    "en"
+  ],
+  "color_palette": {
+    "style": "flat_intentional",
+    "forbid_default_ai_gradients": true,
+    "background": "#121417",
+    "surface": "#1C2026",
+    "primary_text": "#F5F2EB",
+    "secondary_text": "#A6ADB8",
+    "accent": "#E85D2A"
+  },
+  "typography": {
+    "heading_font": "Be Vietnam Pro Bold",
+    "body_font": "Inter Medium",
+    "subtitle_font": "Be Vietnam Pro ExtraBold",
+    "subtitle_case": "sentence",
+    "min_contrast_ratio": 7.0
+  },
+  "pacing": {
+    "avg_cut_interval_seconds": 2.8,
+    "hook_cut_interval_seconds": 1.5,
+    "max_static_shot_seconds": 4.0,
+    "pattern_interrupt_every_seconds": 12.0
+  },
+  "visual_motifs": {
+    "signature_elements": [
+      "editorial_grid_lines",
+      "subtle_paper_grain_overlay",
+      "high_contrast_callout_cards"
+    ],
+    "banned_ai_slop_traits": [
+      "neon_purple_cyan_gradient",
+      "plastic_glossy_3d_skin",
+      "generic_stock_glow",
+      "cluttered_center_composition"
+    ]
+  },
+  "anti_copy_rules": {
+    "inspire_never_clone": true,
+    "forbid_direct_competitor_palette_copy": true,
+    "forbid_competitor_layout_duplication": true,
+    "require_visual_qa_before_render": true,
+    "notes": "Học cấu trúc kể chuyện và nhịp thị giác từ đối thủ nhưng luôn khóa bản sắc riêng qua bảng màu, font và motif độc quyền của kênh."
+  }
+}

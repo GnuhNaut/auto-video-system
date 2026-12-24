@@ -1,36 +1,28 @@
 # STATE HANDOFF — `auto-video-system`
 
-Cập nhật lần cuối: 2026-12-24 (**Hoàn tất bản vá Hotfix `v1.0.1` — Đã xác minh render Remotion thật**)
+Cập nhật lần cuối: 2026-12-24 (**Hoàn tất Phiên 1 — Hạ tầng âm thanh thật & khởi tạo kênh `football_reels_vi`**)
 
 ## 1. Đã xong
-- **Giai đoạn 1 (`810fa95`):** Cấu trúc thư mục v1.0, `.antigravityrules`, 4 hồ sơ Agent, khung mẫu kênh, 3 script cốt lõi và kiểm kê nguyên bản `youtube-agent-skill`.
-- **Giai đoạn 2 (`a4a2842`, `25c9946`):** 5 Schema Pydantic v2, hệ thống Research Local-first (`02-research-vps/` + Dashboard giao diện sáng), cấu hình Docker/Nginx và `home-ip-worker`.
-- **Giai đoạn 3 (`8693771`):** Vá lỗi Phase 2, `pipeline-orchestrator`, `01-script-and-loop` và `02-audio-and-sync`.
-- **Giai đoạn 4 (`f855a00`):** Vá lỗi Phase 3, khóa luật 3 skill Art Director, hoàn thiện Trạm 3–5, nối kín 5 trạm trong `orchestrator.py` và xây dựng `05-channel-ops-and-feedback/`.
-- **Hotfix `v1.0.1`:**
-  - `render_runner.py`: Thay `file:///` bằng `LocalAssetServer` (`ThreadingHTTPServer` trên `127.0.0.1:0`, daemon thread, đóng trong `finally`) phục vụ chỉ đọc `/assets/<filename>` và `/fonts/<filename>`.
-  - `packager.py`: Bổ sung trộn `timeline.sfx_events` qua FFmpeg (`adelay` + `volume` + `amix`), sửa `_run_official_chapters` chỉ trả về chapters khi `valid == True`, dùng `shutil.move` đổi tên `<episode_id>.srt` -> `<slug>.srt` để không dư file `.srt` trong `output/`.
-  - `remotion-app/`: Thêm `TEMPLATE_REGISTRY` + `ChannelRouter` trong `Root.tsx`, thêm `fontUrls` + `@font-face` + fallback tiếng Việt chuẩn (`"Be Vietnam Pro", "Inter", "Segoe UI", system-ui, sans-serif`) trong `MainVideo.tsx`.
-  - Cập nhật `README.md` gốc phản ánh đúng trạng thái `v1.0.1` với 4 nhóm lệnh chạy nhanh.
-- **Kiểm thử & Xác minh thực tế `v1.0.1`:**
-  - `npx tsc --noEmit` (`remotion-app/`): 0 lỗi.
-  - `pytest` toàn dự án: **43/43 passed** (`13.08s`).
-  - **Smoke Test Render Remotion thật** (cảnh `motion_card` tiếng Việt có dấu + cảnh ảnh PNG `comfyui:` tải qua `http://127.0.0.1:<port>/assets/s02.png`): pass cả 5 trạm trong `58.2s`, xuất đủ 4 ảnh `qa_frames/` và `bi-mat-3-giay-giu-chan-nguoi-xem.mp4` (`225,284` bytes), sau đó đã dọn sạch `_sandbox/`.
+- **Khung hệ thống `v1.0.1` (`2efde88`):** Hoàn tất Giai đoạn 1–4 + Hotfix `v1.0.1` (đã xác minh render Remotion thật).
+- **Playbook `football_reels_vi` — Phiên 1 (`[Role: System Builder]`):**
+  - Khởi tạo hồ sơ kênh có sẵn `football_reels_vi` (`vi`, `9:16`) tại `01-skills-and-governance/channels/football_reels_vi/` và `05-channel-ops-and-feedback/launch-kits/football_reels_vi/LAUNCH_CHECKLIST.md`.
+  - Tạo 2 bridge CLI kết nối trực tiếp động cơ thật trên Python 3.11 hệ thống (CUDA RTX 3060, `vieneu==3.8.3`, `faster-whisper==1.2.1`, cache tại `E:\Cache\ai_models\hf`):
+    - `04-video-factory/02-audio-and-sync/vieneu_cli_bridge.py` (giọng `hai_dang` -> `D:\Workspace\vieneu-studio\custom_voices\Hải Đăng.wav`).
+    - `04-video-factory/02-audio-and-sync/whisper_cli_bridge.py` (`faster-whisper` `small` trên `cuda`).
+  - Cấu hình `.env` (gitignored) tại gốc dự án cho `VIENEU_TTS_MODE=cli` và `WHISPER_ENGINE=cli`.
+  - Cập nhật `01-skills-and-governance/channels/football_reels_vi/voice-config.json` (`voice_id: "hai_dang"`, `-14 LUFS`, `bgm_base_db: -21.0`, `enable_sfx: false`).
+  - Chép nhạc nền `E:\Workspace\fairuse\data\bgm\ambient_pad.wav` sang `_runtime/media-library/bgm/ambient_pad.wav` (lưu ý: `E:\Workspace\fairuse\remotion-studio\public\` không có file font cục bộ `.ttf`/`.otf`/`.woff2`, `fairuse` nạp font qua `@remotion/google-fonts` cho Phiên 2 tham khảo).
+  - Bổ sung cổng chặn `banned_words` chính sách bóng đá (và chuẩn hóa không dấu khi gọi `title.py` cho tiếng Việt) vào `04-video-factory/01-script-and-loop/script_gate.py` kèm unit test tại `04-video-factory/tests/test_script_gate.py`.
+- **Kiểm thử & Clean Gate:**
+  - `check_audio_engines.py`: `VieNeu-TTS` = **READY** (`cli`), `Whisper` = **READY** (`cli`), `Kokoro` = `MISSING` (chưa cần cho kênh `vi`).
+  - `pytest` toàn dự án: **44/44 passed** (`12.94s`).
   - `python scripts/janitor.py --check`: **CLEAN GATE PASSED** (exit code `0`).
 
 ## 2. Đang dừng ở đâu
-- **Hệ thống `auto-video-system` `v1.0.1` hoàn chỉnh 100%**, đã qua kiểm thử tự động + xác minh render Remotion Chromium thực tế, sẵn sàng chạy production đa kênh.
+- **Phiên 1 (System Builder) đã hoàn tất 100%.** Chưa thiết kế lại giao diện (`brand-dna.json` / Remotion template) và chưa viết kịch bản trận CAHN vs Bắc Ninh.
 
-## 3. Bước kế tiếp — 3 lệnh thực chiến
-1. **Cắm 1 kênh có sẵn vào hệ thống:**
-   ```powershell
-   .\.venv\Scripts\python.exe 05-channel-ops-and-feedback/launch-kits/init_channel.py --channel-id ch_vi_main --language vi --aspect-ratio 9:16 --existing
-   ```
-2. **Khám bệnh Audience Retention từ file CSV YouTube Studio:**
-   ```powershell
-   .\.venv\Scripts\python.exe 05-channel-ops-and-feedback/retention-feedback/run_retention_audit.py --csv <path_to_retention.csv> --episode-id ch_vi_main_baseline
-   ```
-3. **Chạy trọn 5 trạm sản xuất 1 tập video bằng Remotion:**
-   ```powershell
-   .\.venv\Scripts\python.exe 03-local-bridge/pipeline-orchestrator/orchestrator.py run --episode-dir _runtime/episodes/ch_vi_main/ep_001 --render-mode remotion
-   ```
+## 3. Bước kế tiếp
+- **Mở phiên chat mới sạch để chạy Phiên 2 (`[Role: Art Director]`):**
+  - Thiết kế lại `01-skills-and-governance/channels/football_reels_vi/brand-dna.json` theo chuẩn *Editorial Sports Broadcast*.
+  - Tạo `04-video-factory/04-remotion-compositor/remotion-app/src/templates/football_reels_vi/EditorialFootball.tsx` và đăng ký `football_reels_vi: EditorialFootball` vào `TEMPLATE_REGISTRY` trong `Root.tsx`.
+- Sau đó tiếp tục **Phiên 3 (`[Role: Content Strategist]`)** và **Phiên 4 (`[Role: System Builder]`)**.

@@ -1,0 +1,44 @@
+{
+  "schema_version": "1.0",
+  "channel_id": "football_reels_vi",
+  "anti_footprint": {
+    "unique_description_structure_per_channel": true,
+    "forbid_shared_boilerplate": true
+  },
+  "description_template": {
+    "sections": [
+      "{episode_hook_summary}",
+      "",
+      "{key_takeaways_bullets}",
+      "",
+      "{channel_specific_cta}",
+      "",
+      "{hashtags}"
+    ],
+    "max_length_chars": 4500,
+    "keyword_in_first_10s_spoken_script": true,
+    "forbid_keyword_stuffing": true
+  },
+  "hashtags": {
+    "min_count": 3,
+    "max_count": 5,
+    "always_include": []
+  },
+  "pinned_comment_template": "{open_ended_question_related_to_episode}",
+  "banned_words": [
+    "kèo",
+    "nhà cái",
+    "cá độ",
+    "tài xỉu",
+    "handicap",
+    "kèo chấp",
+    "xuống tiền",
+    "tất tay",
+    "bóng rung"
+  ],
+  "export_flags": {
+    "filename_slug_from_title": true,
+    "strip_metadata_ffmpeg_flag": "-map_metadata -1",
+    "export_srt_subtitles": true
+  }
+}
