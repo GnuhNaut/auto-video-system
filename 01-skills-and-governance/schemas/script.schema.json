@@ -110,6 +110,19 @@
       "title": "Hook Score",
       "type": "number"
     },
+    "hook_en_gloss": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Optional short English gloss of scene 1 hook (for Vietnamese scripts scored by hookscore.py).",
+      "title": "Hook En Gloss"
+    },
     "spoken_keyword_in_first_10s": {
       "default": true,
       "description": "Whether primary SEO keyword is spoken naturally in the first 5-10 seconds.",

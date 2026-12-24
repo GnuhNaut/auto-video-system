@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import shlex
 import struct
 import subprocess
 import sys
+import tempfile
 import wave
 from pathlib import Path
 from typing import Any
@@ -112,10 +114,32 @@ def synthesize_speech(
     elif mode == "cli":
         if not cli_cmd:
             raise RuntimeError(f"CLI command not configured for {engine} in .env")
-        formatted = cli_cmd.format(text=text, out=str(output_wav), voice=voice_id, rate=speaking_rate)
-        proc = subprocess.run(shlex.split(formatted), capture_output=True, text=True, timeout=180)
-        if proc.returncode != 0:
-            raise RuntimeError(f"TTS CLI failed: {(proc.stderr or proc.stdout).strip()}")
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            suffix=".txt",
+            encoding="utf-8",
+            delete=False,
+        ) as tf:
+            tf.write(text)
+            text_file_path = Path(tf.name)
+        try:
+            formatted = cli_cmd.format(
+                text_file=str(text_file_path),
+                text=str(text_file_path),
+                out=str(output_wav),
+                voice=voice_id,
+                rate=speaking_rate,
+            )
+            raw_args = shlex.split(formatted, posix=(os.name != "nt"))
+            args = [
+                tok[1:-1] if len(tok) >= 2 and tok[0] == tok[-1] and tok[0] in ('"', "'") else tok
+                for tok in raw_args
+            ]
+            proc = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+            if proc.returncode != 0:
+                raise RuntimeError(f"TTS CLI failed (rc={proc.returncode}): {(proc.stderr or proc.stdout).strip()}")
+        finally:
+            text_file_path.unlink(missing_ok=True)
     elif mode == "python":
         raise NotImplementedError(
             f"Direct Python import mode for '{engine}' requires the local package to be installed; "

@@ -7,11 +7,14 @@ import sys
 import wave
 from pathlib import Path
 
+import pytest
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 AUDIO_DIR = PROJECT_ROOT / "04-video-factory" / "02-audio-and-sync"
 if str(AUDIO_DIR) not in sys.path:
     sys.path.insert(0, str(AUDIO_DIR))
 
+import aligner  # noqa: E402
 import audio_processor  # noqa: E402
 import engine_discovery  # noqa: E402
 import tts_adapter  # noqa: E402
@@ -95,3 +98,39 @@ def test_tts_adapter_selects_kokoro_for_english() -> None:
     cfg = tts_adapter.load_voice_config("ch_template_001")
     assert tts_adapter.select_engine_for_language("en", cfg) == "kokoro"
     assert tts_adapter.select_engine_for_language("vi", cfg) == "vieneu-tts"
+
+
+def test_aligner_raises_when_missing_engine_and_supports_cli(tmp_path: Path) -> None:
+    wav = tts_adapter.synthesize_mock_wav("Hello world test", tmp_path / "sample.wav")
+
+    # Never silently falls back to mock when faster-whisper is missing
+    with pytest.raises(ImportError):
+        aligner.align_audio(wav, "Hello world test", tmp_path / "a.json", engine_override="faster-whisper")
+
+    # CLI mode executes command with {wav} & {out_json} safely on Windows
+    helper = tmp_path / "fake_whisper.py"
+    helper.write_text(
+        "import json, sys\n"
+        "out = sys.argv[1]\n"
+        "json.dump({'duration_sec': 1.5, 'words': [{'word': 'Hello', 'start': 0.0, 'end': 0.5}]}, open(out, 'w'))\n",
+        encoding="utf-8",
+    )
+    cmd_tmpl = f'"{sys.executable}" "{helper}" "{{out_json}}"'
+    doc = aligner.align_audio(
+        wav,
+        "Hello",
+        tmp_path / "cli_align.json",
+        engine_override="cli",
+        whisper_cmd_override=cmd_tmpl,
+    )
+    assert doc.words[0].word == "Hello"
+
+
+def test_engine_discovery_marks_unreachable_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Closed high port on localhost should report UNREACHABLE (not READY)
+    monkeypatch.setenv("VIENEU_TTS_MODE", "api")
+    monkeypatch.setenv("VIENEU_TTS_URL", "http://127.0.0.1:59991/tts")
+    statuses = engine_discovery.discover_audio_engines(tmp_path)
+    vn = next(s for s in statuses if s.name == "VieNeu-TTS")
+    assert vn.status_label == "UNREACHABLE"
+    assert vn.available is False

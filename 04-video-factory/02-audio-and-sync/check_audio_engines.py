@@ -32,7 +32,7 @@ def main(argv: list[str] | None = None) -> int:
     rows: list[tuple[str, str, str, str, str]] = []
 
     for st in statuses:
-        status_str = "READY" if st.available else "MISSING"
+        status_str = st.status_label
         inst_str = f"{st.installed_pkg}=={st.installed_version}" if st.installed_pkg else (st.cli_path or "-")
         rows.append((st.name, status_str, inst_str, st.env_mode, st.note))
 

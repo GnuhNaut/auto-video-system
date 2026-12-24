@@ -64,7 +64,7 @@ def _make_sample_script(path: Path) -> Path:
     return path
 
 
-def test_orchestrator_init_run_stage1_stage2_and_stub_stage3(tmp_path: Path) -> None:
+def test_orchestrator_init_run_all_five_stages_end_to_end(tmp_path: Path) -> None:
     brief_file = _make_sample_brief(tmp_path / "brief.json")
     ep_dir = orchestrator.init_episode(
         "ch_template_001",
@@ -84,14 +84,21 @@ def test_orchestrator_init_run_stage1_stage2_and_stub_stage3(tmp_path: Path) -> 
         ep_dir,
         tts_mode="mock",
         whisper_engine="mock",
+        asset_mode="mock",
+        render_mode="ffmpeg-fallback",
     )
-    assert state["stages"]["01_script_gate"]["status"] == "DONE"
-    assert state["stages"]["02_audio_sync"]["status"] == "DONE"
-    assert state["stages"]["03_assets"]["status"] == "NOT_IMPLEMENTED_YET"
+    for st in orchestrator.STAGES:
+        assert state["stages"][st]["status"] == "DONE", f"Stage {st} failed: {state['stages'][st]}"
+
     assert (ep_dir / "script_gate_report.json").is_file()
     assert (ep_dir / "assets" / "voice_clean.wav").is_file()
     assert (ep_dir / "alignment.json").is_file()
-    assert (ep_dir / "output" / "ep_demo_01.srt").is_file()
+    assert (ep_dir / "assets_manifest.json").is_file()
+    assert (ep_dir / "timeline.json").is_file()
+    assert (ep_dir / "output" / "metadata.json").is_file()
+    assert (ep_dir / "output" / "audit_log.json").is_file()
+    final_mp4 = Path(state["stages"]["05_finishing"]["outputs"]["video_mp4"])
+    assert final_mp4.is_file()
 
 
 def test_orchestrator_fails_cleanly_when_script_missing_and_resumes(tmp_path: Path) -> None:
@@ -103,11 +110,24 @@ def test_orchestrator_fails_cleanly_when_script_missing_and_resumes(tmp_path: Pa
         episodes_root=tmp_path / "episodes",
     )
 
-    state_fail = orchestrator.run_pipeline(ep_dir, tts_mode="mock", whisper_engine="mock")
+    state_fail = orchestrator.run_pipeline(
+        ep_dir,
+        tts_mode="mock",
+        whisper_engine="mock",
+        asset_mode="mock",
+        render_mode="ffmpeg-fallback",
+    )
     assert state_fail["stages"]["01_script_gate"]["status"] == "FAILED"
 
-    # Now add script.json and resume
+    # Now add script.json and resume through all 5 stages
     _make_sample_script(ep_dir / "script.json")
-    state_ok = orchestrator.run_pipeline(ep_dir, resume=True, tts_mode="mock", whisper_engine="mock")
-    assert state_ok["stages"]["01_script_gate"]["status"] == "DONE"
-    assert state_ok["stages"]["02_audio_sync"]["status"] == "DONE"
+    state_ok = orchestrator.run_pipeline(
+        ep_dir,
+        resume=True,
+        tts_mode="mock",
+        whisper_engine="mock",
+        asset_mode="mock",
+        render_mode="ffmpeg-fallback",
+    )
+    for st in orchestrator.STAGES:
+        assert state_ok["stages"][st]["status"] == "DONE"

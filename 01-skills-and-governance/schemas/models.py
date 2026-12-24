@@ -56,6 +56,10 @@ class ScriptDocument(BaseModel):
     language: str = Field(..., min_length=2, max_length=16)
     hook_formula_id: str = Field(..., min_length=1, description="Formula ID from youtube-agent-skill hooks.json.")
     hook_score: float = Field(..., ge=0.0, le=100.0)
+    hook_en_gloss: str | None = Field(
+        default=None,
+        description="Optional short English gloss of scene 1 hook (for Vietnamese scripts scored by hookscore.py).",
+    )
     spoken_keyword_in_first_10s: bool = Field(
         default=True,
         description="Whether primary SEO keyword is spoken naturally in the first 5-10 seconds.",

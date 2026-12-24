@@ -5,8 +5,9 @@ Directly invokes the official youtube-agent-skill CLI tools:
 - skills/yt-script/hookscore.py --json
 - skills/yt-package/title.py --json
 
-Validates script.json against ScriptDocument (Pydantic v2), enforces 2-way
-Seamless Loop rules for 9:16 videos, and writes script_gate_report.json.
+Validates script.json against ScriptDocument (Pydantic v2), supports `hook_en_gloss`
+for Vietnamese scripts, checks `spoken_keyword_in_first_10s`, enforces 2-way Seamless Loop
+rules for 9:16 videos, and writes script_gate_report.json.
 """
 
 from __future__ import annotations
@@ -128,17 +129,44 @@ def evaluate_script(
     script = ScriptDocument.model_validate(raw)
 
     reasons: list[str] = []
+    warnings: list[str] = []
 
     # 1. Hook score via official hookscore.py
-    hook_text = script.scenes[0].text.strip()
-    hook_res = run_hookscore(hook_text)
-    verdict = float(hook_res.get("verdict", 0))
-    if verdict < min_hook_score:
+    lang = script.language.split("-")[0].lower()
+    raw_hook_text = script.scenes[0].text.strip()
+    hook_input_source = "scenes[0].text"
+
+    if lang == "vi":
+        if script.hook_en_gloss and script.hook_en_gloss.strip():
+            hook_input_source = "hook_en_gloss"
+            hook_res = run_hookscore(script.hook_en_gloss.strip())
+            verdict = float(hook_res.get("verdict", 0))
+            if verdict < min_hook_score:
+                reasons.append(
+                    f"Hook verdict {verdict} on hook_en_gloss ({hook_res.get('band')}) "
+                    f"is below threshold {min_hook_score}."
+                )
+        else:
+            hook_res = run_hookscore(raw_hook_text)
+            warnings.append(
+                "Vietnamese script missing 'hook_en_gloss': hookscore.py uses English regex heuristics, "
+                "so threshold gate was downgraded to warning. Add 'hook_en_gloss' for accurate scoring."
+            )
+    else:
+        hook_res = run_hookscore(raw_hook_text)
+        verdict = float(hook_res.get("verdict", 0))
+        if verdict < min_hook_score:
+            reasons.append(
+                f"Hook verdict {verdict} ({hook_res.get('band')}) is below threshold {min_hook_score}."
+            )
+
+    # 2. Spoken keyword in first 10s SEO check
+    if not script.spoken_keyword_in_first_10s:
         reasons.append(
-            f"Hook verdict {verdict} ({hook_res.get('band')}) is below threshold {min_hook_score}."
+            "SEO check failed: spoken_keyword_in_first_10s is False (primary keyword must be spoken in first 5-10s)."
         )
 
-    # 2. Title + Thumbnail lint via official title.py
+    # 3. Title + Thumbnail lint via official title.py
     title_res: dict[str, Any] | None = None
     if not script.title.strip():
         reasons.append("Missing video title for title.py packaging lint.")
@@ -148,7 +176,7 @@ def evaluate_script(
             if issue_code in {"duplicate", "thumb-length", "length", "shouting"}:
                 reasons.append(f"title.py [{issue_code}]: {issue_msg}")
 
-    # 3. Seamless Loop 2-way check (mandatory for 9:16)
+    # 4. Seamless Loop 2-way check (mandatory for 9:16)
     loop_res = check_seamless_loop(script)
     if not loop_res["passed"]:
         reasons.extend(loop_res["issues"])
@@ -158,11 +186,15 @@ def evaluate_script(
         "status": status,
         "episode_id": script.episode_id,
         "channel_id": script.channel_id,
+        "language": script.language,
         "aspect_ratio": script.aspect_ratio,
         "min_hook_score": min_hook_score,
+        "hook_input_source": hook_input_source,
         "hook_result": hook_res,
+        "spoken_keyword_in_first_10s": script.spoken_keyword_in_first_10s,
         "title_lint_result": title_res,
         "loop_check": loop_res,
+        "warnings": warnings,
         "reasons": reasons,
     }
 
@@ -183,9 +215,14 @@ def main(argv: list[str] | None = None) -> int:
         output_report_path=args.out.resolve() if args.out else None,
         min_hook_score=args.min_hook_score,
     )
-    print(f"[script_gate] {report['status']} (hook={report['hook_result']['verdict']}, reasons={len(report['reasons'])})")
+    print(
+        f"[script_gate] {report['status']} (hook={report['hook_result']['verdict']}, "
+        f"warnings={len(report['warnings'])}, reasons={len(report['reasons'])})"
+    )
+    for w in report["warnings"]:
+        print(f"  [WARN] {w}")
     for r in report["reasons"]:
-        print(f"  - {r}")
+        print(f"  [FAIL] {r}")
     return 0 if report["status"] == "PASSED" else 1
 
 

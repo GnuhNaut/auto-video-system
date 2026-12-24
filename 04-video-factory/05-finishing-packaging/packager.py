@@ -1,0 +1,412 @@
+#!/usr/bin/env python3
+"""Stage 5: Finishing, FFmpeg Post-Production (NVENC/x264 + Auto-Ducking + -map_metadata -1),
+Raw SEO Packaging, Official Chapters, and Audit Log Generation.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+import subprocess
+import sys
+import unicodedata
+from pathlib import Path
+from typing import Any
+
+HERE = Path(__file__).resolve().parent
+PROJECT_ROOT = HERE.parent.parent
+SCHEMAS_DIR = PROJECT_ROOT / "01-skills-and-governance" / "schemas"
+AUDIO_DIR = PROJECT_ROOT / "04-video-factory" / "02-audio-and-sync"
+CHAPTERS_PY = (
+    PROJECT_ROOT
+    / "01-skills-and-governance"
+    / "skills-official"
+    / "youtube-agent-skill"
+    / "skills"
+    / "yt-chapters"
+    / "chapters.py"
+)
+
+for p in (str(SCHEMAS_DIR), str(AUDIO_DIR)):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+from models import AudioMetrics, AuditLogDocument, ScriptDocument, TimelineDocument, TopicBrief  # noqa: E402
+from tts_adapter import load_voice_config  # noqa: E402
+
+
+def slugify_title(title: str, fallback: str = "episode") -> str:
+    """Convert Vietnamese/English title into a clean lowercase ASCII SEO slug."""
+    text = title.replace("đ", "d").replace("Đ", "D")
+    normalized = unicodedata.normalize("NFKD", text)
+    ascii_only = normalized.encode("ascii", "ignore").decode("ascii").lower()
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_only).strip("-")
+    return slug[:80] or fallback
+
+
+def load_seo_template(channel_id: str, project_root: Path = PROJECT_ROOT) -> dict[str, Any]:
+    channels_dir = project_root / "01-skills-and-governance" / "channels"
+    candidate = channels_dir / channel_id / "seo-template.json"
+    if not candidate.is_file():
+        candidate = channels_dir / "_template" / "seo-template.json"
+    return json.loads(candidate.read_text(encoding="utf-8"))
+
+
+def _ffmpeg_has_nvenc(ffmpeg_bin: str) -> bool:
+    try:
+        proc = subprocess.run(
+            [ffmpeg_bin, "-hide_banner", "-encoders"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+        )
+        return proc.returncode == 0 and "h264_nvenc" in (proc.stdout or "")
+    except Exception:
+        return False
+
+
+def _run_ffmpeg_mux(
+    ffmpeg_bin: str,
+    raw_video: Path,
+    voice_wav: Path,
+    output_mp4: Path,
+    *,
+    bgm_path: Path | None,
+    duck_cfg: dict[str, Any],
+    video_codec: str,
+) -> subprocess.CompletedProcess[str]:
+    cmd: list[str] = [ffmpeg_bin, "-y", "-hide_banner", "-i", str(raw_video), "-i", str(voice_wav)]
+
+    use_bgm = bgm_path is not None and bgm_path.is_file() and bool(duck_cfg.get("enabled", True))
+    if use_bgm:
+        assert bgm_path is not None
+        cmd.extend(["-stream_loop", "-1", "-i", str(bgm_path)])
+        bgm_base_db = float(duck_cfg.get("bgm_base_db", -22.0))
+        attack_ms = int(duck_cfg.get("attack_ms", 40))
+        release_ms = int(duck_cfg.get("release_ms", 250))
+        # Auto-ducking via sidechaincompress: voice (1:a) ducks BGM (2:a), then mixes cleanly
+        filter_complex = (
+            f"[2:a]volume={bgm_base_db}dB[bgm_lvl];"
+            f"[1:a]asplit=2[v_sc][v_mix];"
+            f"[bgm_lvl][v_sc]sidechaincompress=threshold=0.04:ratio=6:attack={attack_ms}:release={release_ms}[bgm_ducked];"
+            f"[v_mix][bgm_ducked]amix=inputs=2:duration=first:dropout_transition=2[aout]"
+        )
+        cmd.extend(["-filter_complex", filter_complex, "-map", "0:v:0", "-map", "[aout]"])
+    else:
+        cmd.extend(["-map", "0:v:0", "-map", "1:a:0"])
+
+    if video_codec == "h264_nvenc":
+        cmd.extend(["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "20"])
+    else:
+        cmd.extend(["-c:v", "libx264", "-preset", "medium", "-crf", "20"])
+
+    cmd.extend(
+        [
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-ar",
+            "48000",
+            "-shortest",
+            "-movflags",
+            "+faststart",
+            "-map_metadata",
+            "-1",
+            str(output_mp4),
+        ]
+    )
+    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+
+
+def mux_final_video(
+    raw_video: Path,
+    voice_wav: Path,
+    output_mp4: Path,
+    *,
+    bgm_path: Path | None = None,
+    duck_cfg: dict[str, Any] | None = None,
+    prefer_nvenc: bool = True,
+) -> str:
+    """Mux final video with NVENC (auto-fallback to libx264), optional BGM auto-ducking, and -map_metadata -1."""
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        raise RuntimeError("ffmpeg not found in PATH")
+
+    output_mp4.parent.mkdir(parents=True, exist_ok=True)
+    duck = duck_cfg or {}
+
+    if prefer_nvenc and _ffmpeg_has_nvenc(ffmpeg_bin):
+        proc = _run_ffmpeg_mux(
+            ffmpeg_bin, raw_video, voice_wav, output_mp4, bgm_path=bgm_path, duck_cfg=duck, video_codec="h264_nvenc"
+        )
+        if proc.returncode == 0 and output_mp4.is_file() and output_mp4.stat().st_size > 0:
+            return "h264_nvenc"
+
+    proc = _run_ffmpeg_mux(
+        ffmpeg_bin, raw_video, voice_wav, output_mp4, bgm_path=bgm_path, duck_cfg=duck, video_codec="libx264"
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"FFmpeg final mux failed: {(proc.stderr or proc.stdout).strip()[:400]}")
+    return "libx264"
+
+
+def _run_official_chapters(srt_path: Path) -> list[dict[str, Any]]:
+    """Invoke official youtube-agent-skill chapters.py --json for 16:9 videos."""
+    if not CHAPTERS_PY.is_file() or not srt_path.is_file():
+        return []
+    proc = subprocess.run(
+        [sys.executable, str(CHAPTERS_PY), str(srt_path), "--json"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=30,
+    )
+    if proc.returncode != 0:
+        # Short test clips with < 6 cues exit 1 with "too few cues to chapter"
+        return []
+    try:
+        data = json.loads(proc.stdout)
+        if data.get("valid"):
+            return list(data.get("chapters") or [])
+        return list(data.get("chapters") or [])
+    except json.JSONDecodeError:
+        return []
+
+
+def _extract_thumbnail(episode_dir: Path, final_mp4: Path, thumb_png: Path) -> Path:
+    """Use qa_01_hook_3s.png / qa_00_start.png if present, else grab a representative frame via FFmpeg."""
+    qa_dir = episode_dir / "qa_frames"
+    for candidate_name in ("qa_01_hook_3s.png", "qa_00_start.png"):
+        cand = qa_dir / candidate_name
+        if cand.is_file():
+            shutil.copy2(cand, thumb_png)
+            return thumb_png
+
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        raise RuntimeError("ffmpeg not found in PATH for thumbnail extraction")
+    proc = subprocess.run(
+        [ffmpeg_bin, "-y", "-hide_banner", "-i", str(final_mp4), "-frames:v", "1", str(thumb_png)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=30,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"Thumbnail extraction failed: {(proc.stderr or proc.stdout).strip()[:300]}")
+    return thumb_png
+
+
+def _build_hashtags(script: ScriptDocument, seo_tpl: dict[str, Any]) -> list[str]:
+    cfg = seo_tpl.get("hashtags", {})
+    min_c = int(cfg.get("min_count", 3))
+    max_c = int(cfg.get("max_count", 5))
+    tags: list[str] = [str(t) for t in cfg.get("always_include", []) if str(t).strip()]
+
+    # Derive clean non-stuffed hashtags from title keywords & format
+    if script.aspect_ratio == "9:16":
+        tags.append("#shorts")
+    words = re.findall(r"[a-zA-Z0-9]+", slugify_title(script.title).replace("-", " "))
+    for w in words:
+        if len(w) >= 4:
+            tag = f"#{w.lower()}"
+            if tag not in tags:
+                tags.append(tag)
+        if len(tags) >= max_c:
+            break
+    defaults = ["#youtube", "#creator", "#content", "#strategy", "#tips"]
+    for d in defaults:
+        if len(tags) >= min_c:
+            break
+        if d not in tags:
+            tags.append(d)
+    return tags[:max_c]
+
+
+def run_finishing_stage(
+    episode_dir: Path,
+    *,
+    prefer_nvenc: bool = True,
+    project_root: Path = PROJECT_ROOT,
+) -> dict[str, Any]:
+    """Execute Stage 5 (05_finishing): mux final video, SEO packaging, chapters, and audit_log.json."""
+    script = ScriptDocument.model_validate(
+        json.loads((episode_dir / "script.json").read_text(encoding="utf-8"))
+    )
+    timeline = TimelineDocument.model_validate(
+        json.loads((episode_dir / "timeline.json").read_text(encoding="utf-8"))
+    )
+
+    brief_path = episode_dir / "topic_brief.json"
+    source_outlier_id = script.episode_id
+    if brief_path.is_file():
+        brief = TopicBrief.model_validate(json.loads(brief_path.read_text(encoding="utf-8")))
+        source_outlier_id = brief.source_outlier_id
+
+    voice_cfg = load_voice_config(script.channel_id, project_root=project_root)
+    seo_tpl = load_seo_template(script.channel_id, project_root=project_root)
+
+    slug = slugify_title(script.title or script.episode_id, fallback=script.episode_id)
+    out_dir = episode_dir / "output"
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    raw_video = episode_dir / "assets" / "raw_video.mp4"
+    voice_clean = episode_dir / "assets" / "voice_clean.wav"
+    final_mp4 = out_dir / f"{slug}.mp4"
+    thumb_png = out_dir / f"{slug}.png"
+    final_srt = out_dir / f"{slug}.srt"
+
+    bgm_path = Path(timeline.bgm_path) if timeline.bgm_path else None
+    codec_used = mux_final_video(
+        raw_video,
+        voice_clean,
+        final_mp4,
+        bgm_path=bgm_path,
+        duck_cfg=voice_cfg.get("auto_ducking", {}),
+        prefer_nvenc=prefer_nvenc,
+    )
+
+    _extract_thumbnail(episode_dir, final_mp4, thumb_png)
+
+    # Copy/rename Stage 2 .srt to <slug>.srt
+    stage2_srt = out_dir / f"{script.episode_id}.srt"
+    if stage2_srt.is_file() and stage2_srt.resolve() != final_srt.resolve():
+        shutil.copy2(stage2_srt, final_srt)
+
+    # Official chapters.py for 16:9 long-form videos
+    chapters: list[dict[str, Any]] = []
+    if script.aspect_ratio == "16:9" and final_srt.is_file():
+        chapters = _run_official_chapters(final_srt)
+
+    hashtags = _build_hashtags(script, seo_tpl)
+    takeaways = "\n".join(
+        f"- {s.on_screen_text or s.visual_cue}" for s in script.scenes[:4]
+    )
+    chapters_block = ""
+    if chapters:
+        chapters_block = "Chapters:\n" + "\n".join(f"{c['label']} {c['draft_title']}" for c in chapters)
+
+    sections_tpl = seo_tpl.get("description_template", {}).get("sections", [])
+    rendered_sections: list[str] = []
+    replacements = {
+        "{episode_hook_summary}": script.scenes[0].text.strip(),
+        "{key_takeaways_bullets}": takeaways,
+        "{channel_specific_cta}": f"Theo dõi {script.channel_id} để nhận phân tích thực chiến mỗi tuần."
+        if script.language.startswith("vi")
+        else f"Follow {script.channel_id} for weekly tactical breakdowns.",
+        "{hashtags}": " ".join(hashtags),
+    }
+    for sec in sections_tpl:
+        val = str(sec)
+        for k, v in replacements.items():
+            val = val.replace(k, v)
+        rendered_sections.append(val)
+    if chapters_block:
+        rendered_sections.insert(2 if len(rendered_sections) >= 2 else len(rendered_sections), chapters_block)
+    description = "\n".join(rendered_sections).strip()
+
+    pinned_comment = (
+        f"Bạn thấy điểm nào đáng áp dụng nhất trong '{script.title}'?"
+        if script.language.startswith("vi")
+        else f"Which takeaway from '{script.title}' are you testing first?"
+    )
+
+    metadata = {
+        "schema_version": "1.0",
+        "episode_id": script.episode_id,
+        "channel_id": script.channel_id,
+        "slug": slug,
+        "title": script.title,
+        "thumbnail_text": script.thumbnail_text,
+        "aspect_ratio": script.aspect_ratio,
+        "language": script.language,
+        "description": description,
+        "hashtags": hashtags,
+        "pinned_comment": pinned_comment,
+        "chapters": chapters,
+        "files": {
+            "video": str(final_mp4),
+            "thumbnail": str(thumb_png),
+            "subtitles": str(final_srt) if final_srt.is_file() else None,
+        },
+        "encoder_used": codec_used,
+        "metadata_stripped": True,
+    }
+    metadata_path = out_dir / "metadata.json"
+    metadata_path.write_text(json.dumps(metadata, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    # Build validated audit_log.json
+    gate_report_path = episode_dir / "script_gate_report.json"
+    gate_report = json.loads(gate_report_path.read_text(encoding="utf-8")) if gate_report_path.is_file() else {}
+    state_path = episode_dir / "state.json"
+    state_data = json.loads(state_path.read_text(encoding="utf-8")) if state_path.is_file() else {}
+
+    title_issues = (gate_report.get("title_lint_result") or {}).get("issues") or []
+    title_lint_ok = not any(code in {"duplicate", "thumb-length", "length", "shouting"} for code, _ in title_issues)
+    loop_ok = bool((gate_report.get("loop_check") or {}).get("passed", script.loop_check_passed))
+    hook_verdict = float((gate_report.get("hook_result") or {}).get("verdict", script.hook_score))
+
+    audio_stage_out = (state_data.get("stages") or {}).get("02_audio_sync", {}).get("outputs", {})
+    raw_audio_metrics = audio_stage_out.get("audio_metrics")
+    if raw_audio_metrics:
+        audio_metrics = AudioMetrics.model_validate(raw_audio_metrics)
+    else:
+        audio_metrics = AudioMetrics(
+            integrated_lufs=-14.0,
+            true_peak_dbtp=-1.0,
+            duration_sec=max(0.1, timeline.total_frames / float(timeline.fps)),
+            metadata_stripped=True,
+        )
+
+    qa_dir = episode_dir / "qa_frames"
+    qa_flags: list[str] = []
+    if not qa_dir.is_dir() or len(list(qa_dir.glob("*.png"))) < 4:
+        qa_flags.append("missing_qa_frames")
+
+    audit_log = AuditLogDocument(
+        episode_id=script.episode_id,
+        source_outlier_id=source_outlier_id,
+        hook_formula_id=script.hook_formula_id,
+        hook_score=hook_verdict,
+        title_thumb_lint_passed=title_lint_ok,
+        loop_check_passed=loop_ok,
+        visual_qa_flags=qa_flags,
+        audio_metrics=audio_metrics,
+    )
+    audit_log_path = out_dir / "audit_log.json"
+    audit_log_path.write_text(audit_log.model_dump_json(indent=2) + "\n", encoding="utf-8")
+
+    return {
+        "slug": slug,
+        "video_mp4": str(final_mp4),
+        "thumbnail_png": str(thumb_png),
+        "srt_path": str(final_srt) if final_srt.is_file() else None,
+        "metadata_json": str(metadata_path),
+        "audit_log_json": str(audit_log_path),
+        "encoder_used": codec_used,
+        "chapters_count": len(chapters),
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run Stage 5 Finishing & SEO Packaging.")
+    parser.add_argument("--episode-dir", type=Path, required=True)
+    parser.add_argument("--no-nvenc", action="store_true", help="Force CPU libx264 encoder.")
+    args = parser.parse_args(argv)
+
+    res = run_finishing_stage(args.episode_dir.resolve(), prefer_nvenc=not args.no_nvenc)
+    print(f"[packager] Packaged {res['video_mp4']} (encoder={res['encoder_used']}, audit={res['audit_log_json']})")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

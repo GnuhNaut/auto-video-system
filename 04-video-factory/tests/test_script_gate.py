@@ -86,3 +86,49 @@ def test_script_gate_catches_duplicate_thumb_and_broken_loop(tmp_path: Path) -> 
     assert "duplicate" in joined
     assert "dependent connector" in joined
     assert "traditional outro" in joined
+
+
+def test_script_gate_vietnamese_gloss_warning_and_seo_flag(tmp_path: Path) -> None:
+    # 1. Vietnamese without hook_en_gloss -> warning instead of false-positive English regex block
+    s_warn = _write_script(
+        tmp_path / "script_vi_warn.json",
+        {
+            "language": "vi",
+            "title": "Bi Mat 3 Giay Mo Dau Khien Video Tang View",
+            "thumbnail_text": "DUNG LUOT QUA",
+            "scenes": [
+                {
+                    "id": "s01",
+                    "text": "97% kênh mới bỏ cuộc trước video thứ 30 vì mở đầu quá yếu.",
+                    "visual_cue": "Card",
+                    "estimated_sec": 3.5,
+                },
+                {
+                    "id": "s02",
+                    "text": "Sửa ngay câu đầu tiên trước khi cắt ghép hiệu ứng khác.",
+                    "visual_cue": "Card 2",
+                    "estimated_sec": 3.5,
+                },
+            ],
+        },
+    )
+    rep_warn = script_gate.evaluate_script(s_warn, min_hook_score=55.0)
+    assert rep_warn["status"] == "PASSED"
+    assert len(rep_warn["warnings"]) >= 1
+
+    # 2. Vietnamese WITH hook_en_gloss and spoken_keyword_in_first_10s=False -> scores gloss & flags SEO
+    s_gloss = _write_script(
+        tmp_path / "script_vi_gloss.json",
+        {
+            "language": "vi",
+            "title": "Bi Mat 3 Giay Mo Dau Khien Video Tang View",
+            "thumbnail_text": "DUNG LUOT QUA",
+            "hook_en_gloss": "97% of you quit your channel before video 30 because you lose viewers at second 3.",
+            "spoken_keyword_in_first_10s": False,
+        },
+    )
+    rep_gloss = script_gate.evaluate_script(s_gloss, min_hook_score=55.0)
+    assert rep_gloss["hook_input_source"] == "hook_en_gloss"
+    assert rep_gloss["hook_result"]["verdict"] >= 55
+    assert rep_gloss["status"] == "FAILED"
+    assert any("spoken_keyword_in_first_10s" in r for r in rep_gloss["reasons"])

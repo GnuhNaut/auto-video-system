@@ -2,7 +2,8 @@
 """Stage-based Pipeline Orchestrator (0 token State Machine) for auto-video-system.
 
 Manages isolated episode workspaces under `_runtime/episodes/<channel_id>/<episode_id>/`,
-checkpoints progress in `state.json`, and validates Pydantic schemas at every stage boundary.
+checkpoints progress in `state.json`, executes all 5 stages end-to-end, and validates
+Pydantic v2 schemas at every stage boundary.
 """
 
 from __future__ import annotations
@@ -21,13 +22,32 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 SCHEMAS_DIR = PROJECT_ROOT / "01-skills-and-governance" / "schemas"
 SCRIPT_GATE_DIR = PROJECT_ROOT / "04-video-factory" / "01-script-and-loop"
 AUDIO_SYNC_DIR = PROJECT_ROOT / "04-video-factory" / "02-audio-and-sync"
+ASSET_FACTORY_DIR = PROJECT_ROOT / "04-video-factory" / "03-asset-factory"
+REMOTION_DIR = PROJECT_ROOT / "04-video-factory" / "04-remotion-compositor"
+PACKAGER_DIR = PROJECT_ROOT / "04-video-factory" / "05-finishing-packaging"
 
-for p in (str(SCHEMAS_DIR), str(SCRIPT_GATE_DIR), str(AUDIO_SYNC_DIR)):
+for p in (
+    str(SCHEMAS_DIR),
+    str(SCRIPT_GATE_DIR),
+    str(AUDIO_SYNC_DIR),
+    str(ASSET_FACTORY_DIR),
+    str(REMOTION_DIR),
+    str(PACKAGER_DIR),
+):
     if p not in sys.path:
         sys.path.insert(0, p)
 
+from asset_factory import run_asset_factory  # noqa: E402
 from audio_processor import run_audio_sync_stage  # noqa: E402
-from models import AlignmentDocument, ScriptDocument, TopicBrief  # noqa: E402
+from models import (  # noqa: E402
+    AlignmentDocument,
+    AuditLogDocument,
+    ScriptDocument,
+    TimelineDocument,
+    TopicBrief,
+)
+from packager import run_finishing_stage  # noqa: E402
+from render_runner import run_remotion_stage  # noqa: E402
 from script_gate import evaluate_script  # noqa: E402
 
 STAGES = (
@@ -141,8 +161,10 @@ def run_pipeline(
     min_hook_score: float = 55.0,
     tts_mode: str | None = None,
     whisper_engine: str | None = None,
+    asset_mode: str = "auto",
+    render_mode: str = "remotion",
 ) -> dict[str, Any]:
-    """Run stages sequentially with checkpointing and Pydantic boundary validation."""
+    """Run all 5 stages sequentially with checkpointing and Pydantic boundary validation."""
     state = load_state(episode_dir)
 
     start_idx = 0
@@ -161,13 +183,6 @@ def run_pipeline(
         if resume and not from_stage and stage_rec["status"] == "DONE":
             continue
 
-        # Stubs for Phase 4 stages
-        if stage in {"03_assets", "04_remotion", "05_finishing"}:
-            stage_rec["status"] = "NOT_IMPLEMENTED_YET"
-            stage_rec["error"] = f"{stage} is scheduled for Phase 4 (stub)."
-            save_state(episode_dir, state)
-            break
-
         stage_rec["status"] = "RUNNING"
         stage_rec["error"] = None
         save_state(episode_dir, state)
@@ -177,7 +192,6 @@ def run_pipeline(
                 script_file = episode_dir / "script.json"
                 if not script_file.is_file():
                     raise FileNotFoundError(f"Missing {script_file}; create script.json first.")
-                # Validate boundary schema
                 ScriptDocument.model_validate(json.loads(script_file.read_text(encoding="utf-8")))
                 report = evaluate_script(script_file, min_hook_score=min_hook_score)
                 if report["status"] != "PASSED":
@@ -185,6 +199,7 @@ def run_pipeline(
                 stage_rec["outputs"] = {
                     "script_gate_report": str(episode_dir / "script_gate_report.json"),
                     "hook_verdict": report["hook_result"]["verdict"],
+                    "warnings": report.get("warnings", []),
                 }
             elif stage == "02_audio_sync":
                 res = run_audio_sync_stage(
@@ -192,9 +207,24 @@ def run_pipeline(
                     tts_mode=tts_mode,
                     whisper_engine=whisper_engine,
                 )
-                # Validate alignment.json boundary schema
                 align_file = Path(res["alignment_json"])
                 AlignmentDocument.model_validate(json.loads(align_file.read_text(encoding="utf-8")))
+                stage_rec["outputs"] = res
+            elif stage == "03_assets":
+                res = run_asset_factory(episode_dir, asset_mode=asset_mode)
+                manifest_file = Path(res["assets_manifest_json"])
+                if not manifest_file.is_file():
+                    raise FileNotFoundError(f"Missing {manifest_file}")
+                stage_rec["outputs"] = res
+            elif stage == "04_remotion":
+                res = run_remotion_stage(episode_dir, render_mode=render_mode)
+                tl_file = Path(res["timeline_json"])
+                TimelineDocument.model_validate(json.loads(tl_file.read_text(encoding="utf-8")))
+                stage_rec["outputs"] = res
+            elif stage == "05_finishing":
+                res = run_finishing_stage(episode_dir)
+                audit_file = Path(res["audit_log_json"])
+                AuditLogDocument.model_validate(json.loads(audit_file.read_text(encoding="utf-8")))
                 stage_rec["outputs"] = res
 
             stage_rec["status"] = "DONE"
@@ -239,7 +269,7 @@ def print_status_table(episode_dir: Path) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Pipeline Orchestrator for auto-video-system.")
+    parser = argparse.ArgumentParser(description="Pipeline Orchestrator for auto-video-system (Stages 1-5).")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_init = sub.add_parser("init-episode", help="Initialize isolated episode directory & state.json.")
@@ -255,6 +285,8 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--min-hook-score", type=float, default=55.0, help="Min hookscore.py verdict")
     p_run.add_argument("--tts-mode", choices=["api", "cli", "python", "mock"], default=None)
     p_run.add_argument("--whisper-engine", choices=["whisperx", "faster-whisper", "cli", "mock"], default=None)
+    p_run.add_argument("--asset-mode", choices=["auto", "mock"], default="auto")
+    p_run.add_argument("--render-mode", choices=["remotion", "ffmpeg-fallback"], default="remotion")
 
     p_stat = sub.add_parser("status", help="Display stage status table for an episode.")
     p_stat.add_argument("--episode-dir", type=Path, required=True, help="Episode workspace directory")
@@ -272,6 +304,8 @@ def main(argv: list[str] | None = None) -> int:
             min_hook_score=args.min_hook_score,
             tts_mode=args.tts_mode,
             whisper_engine=args.whisper_engine,
+            asset_mode=args.asset_mode,
+            render_mode=args.render_mode,
         )
         print_status_table(args.episode_dir.resolve())
         failed = any(rec["status"] == "FAILED" for rec in state["stages"].values())

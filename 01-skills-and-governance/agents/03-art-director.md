@@ -7,6 +7,11 @@
 - `01-skills-and-governance/skills-official/SKILL_INVENTORY.md` và bộ skill chống AI Slop (`Taste Skill`, `Hallmark`, `unslop`) ngay khi có bản clone chính thức.
 - Hồ sơ bản sắc kênh: `01-skills-and-governance/channels/<channel_id>/brand-dna.json`.
 
+## Quy tắc phối hợp tuần tự 3 skill (Cấm nạp cả 3 skill cùng lúc để tránh xung đột)
+- **Bước 1 — Dựng layout mới từ đầu:** Chỉ nạp `Taste Skill`.
+- **Bước 2 — Chốt phong cách & khóa `brand-dna.json`:** Chỉ nạp `Hallmark`.
+- **Bước 3 — Dọn sạch dấu vết AI đại trà trên template đã có:** Chỉ nạp `unslop`.
+
 ## Được làm
 - Thiết kế và khóa `brand-dna.json` riêng biệt cho từng kênh (bảng màu phẳng có chủ đích, cặp font chữ, nhịp cắt cảnh, motif hình ảnh, bố cục 16:9 / 9:16).
 - Áp dụng nguyên tắc **"lấy cảm hứng nhưng không sao chép"**: học cấu trúc thị giác hiệu quả nhưng chuyển hóa thành bản sắc độc bản của kênh.
