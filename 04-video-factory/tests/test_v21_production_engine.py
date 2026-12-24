@@ -358,3 +358,165 @@ def test_qa_validator_passes_both_9_16_and_16_9_and_flags_violations(tmp_path: P
     assert rep_169["status"] == "PASSED", f"16:9 QA failed: {rep_169}"
     assert rep_169["passed_gates"] == 7
     assert rep_169["gates"]["check_layout_ergonomics"]["aspect_ratio"] == "16:9"
+
+
+def test_vietnamese_compound_word_and_proper_noun_subtitle_lock() -> None:
+    """v2.2: Never split consecutive proper nouns or fixed 2-syllable Vietnamese compounds across subtitle beats."""
+    narration = (
+        "Đừng vội tin CAHN gặp tân binh Bắc Ninh ở Hàng Đẫy là chắc ngôi đầu. "
+        "Đá bù vòng 8 V-League giấu cái bẫy cực nặng cho người tin cửa trên thắng đậm. "
+        "Thắng trắng 4-0 vẫn xếp nhì, vì thua bàn thắng sân khách 9 so với 12. "
+        "Để vô địch lượt đi, thầy trò Polking buộc thắng cách biệt 5 bàn. "
+        "Áp lực dâng cao sớm ép Quang Hải và Leo Artur bỏ lại khoảng trống sau lưng. "
+        "Bắc Ninh mới âm 3 bàn sau 12 vòng, dàn cựu binh Hải Huy, Văn Công và Brenner đá cực lì. "
+        "Vượt rào 5 bàn là cái bẫy nặng. Cửa sáng nhất là thế trận cởi mở, hai đội cùng nổ súng. "
+        "Chốt tỷ số CAHN thắng 3-1, đủ 3 điểm nhưng hụt cách biệt, đành nhìn Nam Định lên ngôi."
+    )
+    tokens = aligner.tokenize_script_text(narration)
+    words = [
+        WordTiming(word=tok, start=round(i * 0.22, 3), end=round((i + 1) * 0.22, 3))
+        for i, tok in enumerate(tokens)
+    ]
+    beats = aligner.chunk_words_punctuation_first(words, min_words=4, max_words=6)
+    beat_texts = [" ".join(w.word for w in b) for b in beats]
+
+    # Exact verbatim preservation
+    assert " ".join(beat_texts).split() == tokens
+
+    # Verify ZERO locked boundaries are broken between adjacent beats
+    for idx in range(len(beats) - 1):
+        left_last = beats[idx][-1].word
+        right_first = beats[idx + 1][0].word
+        assert not aligner.is_locked_vi_pair(left_last, right_first), (
+            f"Broken Vietnamese compound/proper-noun pair across beats: '{left_last}' | '{right_first}' "
+            f"in '{beat_texts[idx]}' / '{beat_texts[idx + 1]}'"
+        )
+
+    # Specifically confirm key phrases stay intact inside single beats
+    joined_lines = "\n".join(beat_texts)
+    for phrase in (
+        "tân binh",
+        "Bắc Ninh",
+        "Hàng Đẫy",
+        "ngôi đầu",
+        "cửa trên",
+        "sân khách",
+        "lượt đi",
+        "cách biệt",
+        "Quang Hải",
+        "Leo Artur",
+        "cựu binh",
+        "Hải Huy",
+        "Văn Công",
+        "thế trận",
+        "hai đội",
+        "nổ súng",
+        "tỷ số",
+        "Nam Định",
+    ):
+        assert phrase in joined_lines, f"Expected intact phrase '{phrase}' in subtitle beats:\n{joined_lines}"
+
+
+def test_verdict_sub_thud_and_clean_metadata_description_no_bullets(tmp_path: Path) -> None:
+    """v2.2: Verify 0.35s 58Hz verdict_sub_thud.wav and clean metadata.json description (no legacy bullets)."""
+    # 1. Verdict sub-thud WAV check
+    thud_wav = audio_processor.ensure_verdict_sub_thud(project_root=tmp_path)
+    assert thud_wav.is_file()
+    with wave.open(str(thud_wav), "rb") as wf:
+        assert wf.getframerate() == 48000
+        assert wf.getnchannels() == 2
+        dur = wf.getnframes() / float(wf.getframerate())
+        assert 0.33 <= dur <= 0.37
+
+    # 2. Clean metadata.json description using caption_body directly (no legacy 4-bullet dump)
+    PACKAGER_DIR = PROJECT_ROOT / "04-video-factory" / "05-finishing-packaging"
+    if str(PACKAGER_DIR) not in sys.path:
+        sys.path.insert(0, str(PACKAGER_DIR))
+    import packager  # noqa: E402
+
+    ffmpeg_bin = shutil.which("ffmpeg")
+    assert ffmpeg_bin is not None
+
+    ep_dir = tmp_path / "ep_clean_meta"
+    for sub in ("assets", "qa_frames", "output"):
+        (ep_dir / sub).mkdir(parents=True)
+
+    src_hd = tmp_path / "src_hd2.mp4"
+    subprocess.run(
+        [
+            ffmpeg_bin, "-y", "-hide_banner",
+            "-f", "lavfi", "-i", "testsrc=size=1280x720:rate=24:duration=8",
+            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+            str(src_hd),
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+    caption_body = (
+        "Thắng 4-0 vẫn xếp dưới Nam Định vì kém bàn sân khách (9 vs 12).\n"
+        "Chốt kịch bản CAHN thắng 3-1 tại Hàng Đẫy."
+    )
+    (ep_dir / "script.json").write_text(
+        json.dumps(
+            {
+                "episode_id": "ep_clean_meta",
+                "channel_id": "football_reels_vi",
+                "title": "CAHN vs Bắc Ninh: Bẫy Cách Biệt Ở Hàng Đẫy?",
+                "thumbnail_text": "CẦN THẮNG 5 BÀN",
+                "caption_body": caption_body,
+                "pinned_comment": "Anh em đoán mấy bàn?",
+                "cover_data": {
+                    "league": "V-LEAGUE",
+                    "home_team": "CAHN",
+                    "away_team": "BẮC NINH",
+                    "source_video": str(src_hd),
+                    "source_time_sec": 1.0,
+                },
+                "aspect_ratio": "9:16",
+                "language": "vi",
+                "hook_formula_id": "the-question",
+                "hook_score": 83.0,
+                "spoken_keyword_in_first_10s": True,
+                "loop_check_passed": True,
+                "scenes": [
+                    {
+                        "id": "s01",
+                        "visual_mode": "action",
+                        "shot_mood": "intense_attack",
+                        "text": "Đừng vội tin CAHN thắng dễ 4-0 trước Bắc Ninh.",
+                        "visual_cue": f"footage:{src_hd}|start=0.5",
+                        "on_screen_text": "BẪY NGÔI ĐẦU",
+                        "estimated_sec": 3.0,
+                    },
+                    {
+                        "id": "s02",
+                        "visual_mode": "center_data",
+                        "shot_mood": "verdict",
+                        "is_verdict": True,
+                        "text": "Chốt tỷ số CAHN thắng 3-1 tại Hàng Đẫy.",
+                        "visual_cue": f"footage:{src_hd}|start=1.2",
+                        "on_screen_text": "CHỐT 3-1",
+                        "display_data": {"card_type": "score_verdict", "home_score": 3, "away_score": 1},
+                        "estimated_sec": 3.0,
+                    },
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    s2 = audio_processor.run_audio_sync_stage(ep_dir, tts_mode="mock", whisper_engine="mock")
+    assert s2["verdict_thud_sec"] is not None and s2["verdict_thud_sec"] > 0.0
+    asset_factory.run_asset_factory(ep_dir, asset_mode="mock")
+    render_runner.run_remotion_stage(ep_dir, render_mode="ffmpeg-fallback")
+    s5 = packager.run_finishing_stage(ep_dir, prefer_nvenc=False)
+
+    meta = json.loads(Path(s5["metadata_json"]).read_text(encoding="utf-8"))
+    assert caption_body in meta["description"]
+    assert "#vleague" in meta["description"]
+    assert "Điểm nhấn chiến thuật" not in meta["description"]
+    assert "\n- BẪY NGÔI ĐẦU" not in meta["description"]
+    assert "football_reels_vi" not in meta["description"]
+

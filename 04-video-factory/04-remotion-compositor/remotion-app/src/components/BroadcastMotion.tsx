@@ -143,21 +143,19 @@ export const EditorialReveal: React.FC<{
   distanceY?: number;
   children: React.ReactNode;
   style?: React.CSSProperties;
-}> = ({ delayFrames = 0, distanceY = 18, children, style }) => {
+}> = ({ delayFrames = 0, distanceY = 10, children, style }) => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
-  const local = Math.max(0, frame - delayFrames);
-  const progress = spring({
-    frame: local,
-    fps,
-    config: { damping: 24, stiffness: 230, mass: 0.65 },
-  });
-  const clipBottom = interpolate(progress, [0, 1], [100, 0], {
+  // Cap stagger at <= 2 frames so main text/logos start appearing right at frame 0
+  const effDelay = Math.min(2, Math.max(0, delayFrames));
+  const local = Math.max(0, frame - effDelay);
+  const progress = interpolate(local, [0, 5], [0, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
-  const translateY = interpolate(progress, [0, 1], [distanceY, 0]);
-  const opacity = interpolate(local, [0, 6], [0, 1], {
+  const eased = 1 - Math.pow(1 - progress, 3);
+  const translateY = interpolate(eased, [0, 1], [distanceY, 0]);
+  // Start visible at frame 0 (opacity 0 -> 1 over 5 frames; lead element starts at 0.35 so frame +0 is never blank)
+  const opacity = interpolate(local, [0, 5], [effDelay === 0 ? 0.35 : 0, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
@@ -165,7 +163,6 @@ export const EditorialReveal: React.FC<{
   return (
     <div
       style={{
-        clipPath: `inset(0% 0% ${clipBottom}% 0%)`,
         transform: `translateY(${translateY}px)`,
         opacity,
         ...style,
@@ -202,12 +199,12 @@ export const ScoreSlamCard: React.FC<{
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const slam = spring({
-    frame: Math.max(0, frame - 4),
+    frame,
     fps,
-    config: { damping: 16, stiffness: 240, mass: 0.6 },
+    config: { damping: 16, stiffness: 260, mass: 0.55 },
   });
-  const scoreScale = interpolate(slam, [0, 1], [1.22, 1.0]);
-  const scoreOpacity = interpolate(frame, [2, 8], [0, 1], {
+  const scoreScale = interpolate(slam, [0, 1], [1.14, 1.0]);
+  const scoreOpacity = interpolate(frame, [0, 5], [0.35, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
@@ -334,19 +331,20 @@ export const ScoreSlamCard: React.FC<{
       </div>
 
       {verdict ? (
-        <EditorialReveal delayFrames={8}>
+        <EditorialReveal delayFrames={2}>
           <div
             style={{
               backgroundColor: accentColor,
               color: "#FFFFFF",
               fontFamily: bodyFont,
-              fontSize: 24,
+              fontSize: 30,
               fontWeight: 800,
-              letterSpacing: "0.03em",
+              letterSpacing: "0.02em",
               textTransform: "uppercase",
-              padding: "9px 22px",
-              borderRadius: 5,
+              padding: "10px 26px",
+              borderRadius: 6,
               textAlign: "center",
+              lineHeight: 1.15,
             }}
           >
             {verdict}

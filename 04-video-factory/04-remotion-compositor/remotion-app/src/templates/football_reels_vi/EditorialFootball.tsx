@@ -186,9 +186,15 @@ const CenterDataCard: React.FC<{
   headingFont: string;
   bodyFont: string;
 }> = ({ card, badgeUrls, headingFont, bodyFont }) => {
+  const frame = useCurrentFrame();
   const data = (card.display_data ?? {}) as DisplayData;
   const accent = data.accent_tone === "green" ? GREEN_ACCENT : RED_ACCENT;
   const cardType = data.card_type || "trap_callout";
+  // Fade container together with content from frame 0 (never show a blank dark box waiting for text)
+  const cardOpacity = interpolate(frame, [0, 5], [0.45, 1], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
 
   return (
     <div
@@ -206,11 +212,12 @@ const CenterDataCard: React.FC<{
         border: CARD_BORDER,
         borderTop: `5px solid ${accent}`,
         borderRadius: 12,
-        padding: "26px 28px",
+        padding: "22px 26px",
         display: "flex",
         flexDirection: "column",
         justifyContent: "center",
-        gap: 16,
+        gap: 14,
+        opacity: cardOpacity,
         zIndex: 25,
       }}
     >
@@ -222,11 +229,12 @@ const CenterDataCard: React.FC<{
                 style={{
                   textAlign: "center",
                   fontFamily: bodyFont,
-                  fontSize: 20,
+                  fontSize: 26,
                   fontWeight: 800,
                   color: "#94A3B8",
-                  letterSpacing: "0.08em",
+                  letterSpacing: "0.06em",
                   textTransform: "uppercase",
+                  lineHeight: 1.15,
                 }}
               >
                 {data.eyebrow}
@@ -234,7 +242,7 @@ const CenterDataCard: React.FC<{
             </EditorialReveal>
           ) : null}
 
-          <EditorialReveal delayFrames={4}>
+          <EditorialReveal delayFrames={0}>
             <div
               style={{
                 display: "flex",
@@ -243,12 +251,12 @@ const CenterDataCard: React.FC<{
                 gap: 16,
               }}
             >
-              <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+              <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
                 <ClubCrest
                   src={resolveBadgeSrc(data.home_badge, badgeUrls)}
                   label={data.home_team || "CAHN"}
                   accentColor={accent}
-                  size={78}
+                  size={74}
                 />
                 <span
                   style={{
@@ -257,12 +265,13 @@ const CenterDataCard: React.FC<{
                     fontWeight: 700,
                     color: "#FFFFFF",
                     textTransform: "uppercase",
+                    lineHeight: 1.05,
                   }}
                 >
                   {data.home_team || "CAHN"}
                 </span>
                 {data.home_note ? (
-                  <span style={{ fontFamily: bodyFont, fontSize: 20, fontWeight: 700, color: "#94A3B8" }}>
+                  <span style={{ fontFamily: bodyFont, fontSize: 26, fontWeight: 700, color: "#CBD5E1", lineHeight: 1.15 }}>
                     {data.home_note}
                   </span>
                 ) : null}
@@ -282,12 +291,12 @@ const CenterDataCard: React.FC<{
                 VS
               </div>
 
-              <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+              <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
                 <ClubCrest
                   src={resolveBadgeSrc(data.away_badge, badgeUrls)}
                   label={data.away_team || "BẮC NINH"}
                   accentColor="#94A3B8"
-                  size={78}
+                  size={74}
                 />
                 <span
                   style={{
@@ -296,12 +305,13 @@ const CenterDataCard: React.FC<{
                     fontWeight: 700,
                     color: "#FFFFFF",
                     textTransform: "uppercase",
+                    lineHeight: 1.05,
                   }}
                 >
                   {data.away_team || "BẮC NINH"}
                 </span>
                 {data.away_note ? (
-                  <span style={{ fontFamily: bodyFont, fontSize: 20, fontWeight: 700, color: "#94A3B8" }}>
+                  <span style={{ fontFamily: bodyFont, fontSize: 26, fontWeight: 700, color: "#CBD5E1", lineHeight: 1.15 }}>
                     {data.away_note}
                   </span>
                 ) : null}
@@ -310,16 +320,17 @@ const CenterDataCard: React.FC<{
           </EditorialReveal>
 
           {data.subline || card.headline ? (
-            <EditorialReveal delayFrames={8}>
+            <EditorialReveal delayFrames={2}>
               <div
                 style={{
                   textAlign: "center",
                   fontFamily: bodyFont,
-                  fontSize: 24,
+                  fontSize: 28,
                   fontWeight: 800,
                   color: "#FFFFFF",
                   borderTop: "1px solid rgba(255,255,255,0.12)",
-                  paddingTop: 12,
+                  paddingTop: 10,
+                  lineHeight: 1.18,
                 }}
               >
                 {data.subline || card.headline}
@@ -331,15 +342,16 @@ const CenterDataCard: React.FC<{
         <>
           <EditorialReveal delayFrames={0}>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <TrendingUp size={24} color={accent} strokeWidth={2.6} />
+              <TrendingUp size={26} color={accent} strokeWidth={2.6} />
               <span
                 style={{
                   fontFamily: bodyFont,
-                  fontSize: 21,
+                  fontSize: 26,
                   fontWeight: 800,
-                  color: "#94A3B8",
-                  letterSpacing: "0.06em",
+                  color: "#CBD5E1",
+                  letterSpacing: "0.05em",
                   textTransform: "uppercase",
+                  lineHeight: 1.15,
                 }}
               >
                 {data.eyebrow || card.headline}
@@ -347,67 +359,67 @@ const CenterDataCard: React.FC<{
             </div>
           </EditorialReveal>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             {/* Row 1 */}
-            <EditorialReveal delayFrames={4}>
+            <EditorialReveal delayFrames={0}>
               <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
                 <ClubCrest
                   src={resolveBadgeSrc(data.left_badge, badgeUrls)}
                   label={data.left_label || "CAHN"}
                   accentColor={accent}
-                  size={56}
+                  size={58}
                 />
                 <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                    <span style={{ fontFamily: bodyFont, fontSize: 25, fontWeight: 800, color: "#FFFFFF" }}>
+                    <span style={{ fontFamily: bodyFont, fontSize: 28, fontWeight: 800, color: "#FFFFFF" }}>
                       {data.left_label || "CAHN"}
                     </span>
                     <AnimatedCounter
                       target={typeof data.left_value === "number" ? data.left_value : 9}
                       prefix={data.left_prefix || ""}
                       suffix={data.left_suffix || ""}
-                      durationFrames={16}
-                      style={{ fontFamily: headingFont, fontSize: 42, fontWeight: 700, color: accent, lineHeight: 1 }}
+                      durationFrames={14}
+                      style={{ fontFamily: headingFont, fontSize: 44, fontWeight: 700, color: accent, lineHeight: 1 }}
                     />
                   </div>
                   <AnimatedStatBar
                     value={typeof data.left_value === "number" ? data.left_value : 9}
                     maxValue={Math.max(1, Number(data.left_value ?? 9), Number(data.right_value ?? 12))}
                     color={accent}
-                    delayFrames={4}
+                    delayFrames={0}
                   />
                 </div>
               </div>
             </EditorialReveal>
 
             {/* Row 2 */}
-            <EditorialReveal delayFrames={8}>
+            <EditorialReveal delayFrames={1}>
               <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
                 <ClubCrest
                   src={resolveBadgeSrc(data.right_badge, badgeUrls)}
                   label={data.right_label || "NAM ĐỊNH"}
                   accentColor="#FFFFFF"
-                  size={56}
+                  size={58}
                 />
                 <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                    <span style={{ fontFamily: bodyFont, fontSize: 25, fontWeight: 800, color: "#FFFFFF" }}>
+                    <span style={{ fontFamily: bodyFont, fontSize: 28, fontWeight: 800, color: "#FFFFFF" }}>
                       {data.right_label || "NAM ĐỊNH"}
                     </span>
                     <AnimatedCounter
                       target={typeof data.right_value === "number" ? data.right_value : 12}
                       prefix={data.right_prefix || ""}
                       suffix={data.right_suffix || ""}
-                      durationFrames={16}
-                      delayFrames={4}
-                      style={{ fontFamily: headingFont, fontSize: 42, fontWeight: 700, color: "#FFFFFF", lineHeight: 1 }}
+                      durationFrames={14}
+                      delayFrames={2}
+                      style={{ fontFamily: headingFont, fontSize: 44, fontWeight: 700, color: "#FFFFFF", lineHeight: 1 }}
                     />
                   </div>
                   <AnimatedStatBar
                     value={typeof data.right_value === "number" ? data.right_value : 12}
                     maxValue={Math.max(1, Number(data.left_value ?? 9), Number(data.right_value ?? 12))}
                     color="rgba(255, 255, 255, 0.72)"
-                    delayFrames={8}
+                    delayFrames={2}
                   />
                 </div>
               </div>
@@ -415,17 +427,18 @@ const CenterDataCard: React.FC<{
           </div>
 
           {data.takeaway ? (
-            <EditorialReveal delayFrames={12}>
+            <EditorialReveal delayFrames={2}>
               <div
                 style={{
                   borderTop: "1px solid rgba(255,255,255,0.12)",
                   paddingTop: 10,
                   fontFamily: bodyFont,
-                  fontSize: 23,
+                  fontSize: 28,
                   fontWeight: 800,
                   color: accent,
                   textAlign: "center",
                   textTransform: "uppercase",
+                  lineHeight: 1.15,
                 }}
               >
                 {data.takeaway}
@@ -452,18 +465,19 @@ const CenterDataCard: React.FC<{
           <EditorialReveal delayFrames={0}>
             <div style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
               {data.accent_tone === "green" ? (
-                <Target size={26} color={accent} strokeWidth={2.6} />
+                <Target size={28} color={accent} strokeWidth={2.6} />
               ) : (
-                <AlertTriangle size={26} color={accent} strokeWidth={2.6} />
+                <AlertTriangle size={28} color={accent} strokeWidth={2.6} />
               )}
               <span
                 style={{
                   fontFamily: bodyFont,
-                  fontSize: 21,
+                  fontSize: 26,
                   fontWeight: 800,
-                  color: "#94A3B8",
-                  letterSpacing: "0.08em",
+                  color: "#CBD5E1",
+                  letterSpacing: "0.06em",
                   textTransform: "uppercase",
+                  lineHeight: 1.15,
                 }}
               >
                 {data.eyebrow || card.headline}
@@ -471,7 +485,7 @@ const CenterDataCard: React.FC<{
             </div>
           </EditorialReveal>
 
-          <EditorialReveal delayFrames={4}>
+          <EditorialReveal delayFrames={0}>
             <div
               style={{
                 fontFamily: headingFont,
@@ -489,7 +503,7 @@ const CenterDataCard: React.FC<{
                   target={data.big_number}
                   prefix={data.big_prefix || ""}
                   suffix={data.big_suffix || ""}
-                  durationFrames={16}
+                  durationFrames={14}
                 />
               ) : (
                 data.big_text || card.headline
@@ -498,20 +512,20 @@ const CenterDataCard: React.FC<{
           </EditorialReveal>
 
           {data.subline ? (
-            <EditorialReveal delayFrames={8}>
+            <EditorialReveal delayFrames={2}>
               <div
                 style={{
                   display: "inline-flex",
                   alignItems: "center",
                   gap: 8,
                   fontFamily: bodyFont,
-                  fontSize: 25,
+                  fontSize: 28,
                   fontWeight: 800,
                   color: "#FFFFFF",
-                  lineHeight: 1.24,
+                  lineHeight: 1.2,
                 }}
               >
-                <ShieldAlert size={22} color="#94A3B8" strokeWidth={2.4} style={{ flexShrink: 0 }} />
+                <ShieldAlert size={24} color="#CBD5E1" strokeWidth={2.4} style={{ flexShrink: 0 }} />
                 <span>{data.subline}</span>
               </div>
             </EditorialReveal>

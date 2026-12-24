@@ -268,16 +268,11 @@ def _extract_thumbnail(episode_dir: Path, final_mp4: Path, thumb_png: Path) -> P
     return thumb_png
 
 
-def _build_facebook_post_text(
-    script: ScriptDocument,
-    seo_tpl: dict[str, Any],
-    *,
-    pinned_comment: str,
-    mp4_name: str,
-    png_name: str,
-) -> str:
-    """Build ready-to-paste `facebook_post.txt` with zero internal channel_id or bulleted card dumps."""
-    niche_tags = [str(t).strip() for t in (seo_tpl.get("hashtags", {}).get("always_include") or []) if str(t).strip()][:4]
+def _build_clean_caption_block(script: ScriptDocument, seo_tpl: dict[str, Any]) -> str:
+    """Build clean caption + 4 niche hashtags (zero internal channel_id, zero legacy bullet dump)."""
+    niche_tags = [
+        str(t).strip() for t in (seo_tpl.get("hashtags", {}).get("always_include") or []) if str(t).strip()
+    ][:4]
     if not niche_tags:
         niche_tags = [t for t in _build_hashtags(script, seo_tpl) if t.lower() != "#shorts"][:4]
 
@@ -287,15 +282,25 @@ def _build_facebook_post_text(
         close_line = script.scenes[-1].text.strip() if len(script.scenes) > 1 else ""
         raw_caption = f"{hook_line}\n{close_line}".strip()
 
-    # Scrub any accidental internal channel_id mention
     display_name = str(seo_tpl.get("channel_display_name") or "").strip()
     if script.channel_id and script.channel_id in raw_caption:
         raw_caption = raw_caption.replace(script.channel_id, display_name or "kênh").strip()
 
-    # Append the 4 niche hashtags if not already included in caption_body
     has_hashtags = bool(re.search(r"(?:^|\s)#[a-zA-Z0-9_]+", raw_caption))
-    caption_block = raw_caption if has_hashtags else f"{raw_caption}\n\n{' '.join(niche_tags)}"
+    return raw_caption if has_hashtags else f"{raw_caption}\n\n{' '.join(niche_tags)}"
 
+
+def _build_facebook_post_text(
+    script: ScriptDocument,
+    seo_tpl: dict[str, Any],
+    *,
+    pinned_comment: str,
+    mp4_name: str,
+    png_name: str,
+) -> str:
+    """Build ready-to-paste `facebook_post.txt` with zero internal channel_id or bulleted card dumps."""
+    caption_block = _build_clean_caption_block(script, seo_tpl)
+    display_name = str(seo_tpl.get("channel_display_name") or "").strip()
     clean_pinned = pinned_comment.strip()
     if script.channel_id and script.channel_id in clean_pinned:
         clean_pinned = clean_pinned.replace(script.channel_id, display_name or "kênh")
@@ -414,37 +419,43 @@ def run_finishing_stage(
         chapters = _run_official_chapters(final_srt)
 
     hashtags = _build_hashtags(script, seo_tpl)
-    takeaway_lines: list[str] = []
-    for s in script.scenes[:4]:
-        label = (s.on_screen_text or "").strip()
-        if not label and not s.visual_cue.strip().lower().startswith(("footage:", "comfyui:")):
-            label = s.visual_cue.strip()
-        if label:
-            takeaway_lines.append(f"- {label}")
-    takeaways = "\n".join(takeaway_lines)
     chapters_block = ""
     if chapters:
         chapters_block = "Chapters:\n" + "\n".join(f"{c['label']} {c['draft_title']}" for c in chapters)
 
-    channel_label = str(seo_tpl.get("channel_display_name") or "").strip() or script.channel_id
-    sections_tpl = seo_tpl.get("description_template", {}).get("sections", [])
-    rendered_sections: list[str] = []
-    replacements = {
-        "{episode_hook_summary}": script.scenes[0].text.strip(),
-        "{key_takeaways_bullets}": takeaways,
-        "{channel_specific_cta}": f"Theo dõi {channel_label} để nhận phân tích chiến thuật thực chiến mỗi tuần."
-        if script.language.startswith("vi")
-        else f"Follow {channel_label} for weekly tactical breakdowns.",
-        "{hashtags}": " ".join(hashtags),
-    }
-    for sec in sections_tpl:
-        val = str(sec)
-        for k, v in replacements.items():
-            val = val.replace(k, v)
-        rendered_sections.append(val)
-    if chapters_block:
-        rendered_sections.insert(2 if len(rendered_sections) >= 2 else len(rendered_sections), chapters_block)
-    description = "\n".join(rendered_sections).strip()
+    # When `script.caption_body` is provided, use it directly (+ niche hashtags) for BOTH
+    # `facebook_post.txt` and `metadata.json["description"]`, removing legacy bullet dumps.
+    if (script.caption_body or "").strip():
+        clean_desc = _build_clean_caption_block(script, seo_tpl).strip()
+        description = f"{clean_desc}\n\n{chapters_block}".strip() if chapters_block else clean_desc
+    else:
+        takeaway_lines: list[str] = []
+        for s in script.scenes[:4]:
+            label = (s.on_screen_text or "").strip()
+            if not label and not s.visual_cue.strip().lower().startswith(("footage:", "comfyui:")):
+                label = s.visual_cue.strip()
+            if label:
+                takeaway_lines.append(f"- {label}")
+        takeaways = "\n".join(takeaway_lines)
+        channel_label = str(seo_tpl.get("channel_display_name") or "").strip() or script.channel_id
+        sections_tpl = seo_tpl.get("description_template", {}).get("sections", [])
+        rendered_sections: list[str] = []
+        replacements = {
+            "{episode_hook_summary}": script.scenes[0].text.strip(),
+            "{key_takeaways_bullets}": takeaways,
+            "{channel_specific_cta}": f"Theo dõi {channel_label} để nhận phân tích chiến thuật thực chiến mỗi tuần."
+            if script.language.startswith("vi")
+            else f"Follow {channel_label} for weekly tactical breakdowns.",
+            "{hashtags}": " ".join(hashtags),
+        }
+        for sec in sections_tpl:
+            val = str(sec)
+            for k, v in replacements.items():
+                val = val.replace(k, v)
+            rendered_sections.append(val)
+        if chapters_block:
+            rendered_sections.insert(2 if len(rendered_sections) >= 2 else len(rendered_sections), chapters_block)
+        description = "\n".join(rendered_sections).strip()
 
     tpl_pinned = str(seo_tpl.get("pinned_comment_template") or "").strip()
     if script.pinned_comment and script.pinned_comment.strip():

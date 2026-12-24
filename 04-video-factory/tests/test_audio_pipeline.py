@@ -184,14 +184,14 @@ def test_normalize_text_for_tts_football_pronunciation_and_regex_rules() -> None
     assert "sân vận động Hàng Đẫy" in spoken
     assert "Lờ Pê Banh Vê Lích" in spoken
     assert "Công An Hà Nội" in spoken
-    assert "huấn luyện viên Pôn-king" in spoken
+    assert "huấn luyện viên Pôn king" in spoken
     assert "dương 12" in spoken
     assert "bốn không" in spoken
     assert "năm một" in spoken
     assert "hiệu số âm 3" in spoken
-    assert "Lê-ô Ác-tua" in spoken
-    assert "Bơ-ren-nơ" in spoken
-    assert "Ra-pha-en San-tốt" in spoken
+    assert "Lê ô Ác tua" in spoken
+    assert "Bren nơ" in spoken
+    assert "Ra pha en San tốt" in spoken
     assert "ba một" in spoken
 
 

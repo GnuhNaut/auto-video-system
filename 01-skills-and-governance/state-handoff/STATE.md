@@ -1,29 +1,27 @@
 # STATE HANDOFF — `auto-video-system`
 
-Cập nhật lần cuối: 2026-12-24 (**Hoàn tất `v2.1` — Cross-Channel Production-Grade Engine, Deterministic 7-Gate QA Validator, Native-Sharp Poster Cover, Club Crests, Exact Token-Cursor Sync & Sports Pulse BGM**)
+Cập nhật lần cuối: 2026-12-24 (**Hoàn tất `v2.2` — Polish Pass: Zero-Lag Reveals, Vietnamese Compound-Word Subtitle Lock, Cover Diacritic Padding, 58Hz Verdict Sub-Thud, Clean `metadata.json` & Mood-Matched Footage**)
 
 ## 1. Đã xong
-- **Cấu trúc đa kênh bền vững & Cổng kiểm định định lượng (`v2.1`):**
-  - Cài `lucide-react` (`remotion-app/`) và `pillow` + `numpy` (`.venv`); tạo `audio-profile.json` theo từng kênh (`football_reels_vi`: `speech_rate: 1.07`, `trim_leading_silence_only: true`, `tail_pad_sec: 0.35`, `verdict_pause_sec: 0.14`, `bgm_mode: "sports_pulse"`, `bgm_base_db: -20.0`, `enable_sfx: false`).
-  - Chuẩn hóa `_template/` (`audio-profile.json`, `pronunciation-map.json`, `dossier-template.json`), `scripts/init_channel.py` (hợp đồng 2 Composition `Main` + `Cover`), `_runtime/media-library/badges/<channel_id>/`, và thay chấm điểm cảm tính trong `04-critic-rubric.md` / `SKILL_INVENTORY.md` / `.antigravityrules` bằng cổng cứng `qa_validator.py` FAIL-FAST trước NVENC.
-- **Trạm 0 Dossier 5 lớp & Hard Linter chống văn đọc báo (`models.py`, `script_gate.py`, `voice.md`):**
-  - Nâng cấp `models.py` (`visual_mode`, `is_verdict`, `cover_data`, `dossier_path`) và đồng bộ 5 file `.schema.json`.
-  - `script_gate.py` khóa cứng từ cấm chính sách (gồm `chấp`), chặn mở bài đọc giờ đầy đủ (`lúc \d{1,2}h\d{2} ngày ...`), chặn liệt kê điểm BXH > 2 đội liên tiếp, và chặn câu kết lửng tiếng Việt (`khi/vì/nên/nhưng/mà/để/nếu/bởi`).
-- **Âm thanh có nhịp thể thao & Sync toán học 0.00s drift (`audio_processor.py`, `aligner.py`, `timeline_builder.py`):**
-  - `pronunciation-map.json`: `Brenner -> Bơ-ren-nơ`; `audio_processor.py`: `atempo=1.07`, chỉ cắt im lặng đầu (`start_periods=1`, bỏ `stop_periods`), nối `apad=pad_dur=0.35`, tạo nhịp nghỉ `0.14s` trước cảnh `is_verdict: true`, tổng hợp BGM sạch `_runtime/media-library/bgm/sports_pulse_dark.wav` (112 BPM dark bass pulse + low-pass 2.5kHz hi-hat, `-20 dB`, 0 SFX).
-  - `aligner.py` & `timeline_builder.py`: kiểm định cứng tail margin + pre-pad RMS, Exact Token-Cursor Scene Sync (`max_sync_drift_sec=0.0133s`, `end_drift_sec=0.0183s`), Punctuation-First Subtitle Chunker (bảo vệ `2.75` và `4-0`, 0 nhịp gộp 2 câu).
-- **Lọc Footage sắc nét 1.0x, chống cắt quảng cáo & Logo CLB (`asset_factory.py`):**
-  - Crop 9:16 chuẩn `scale=-2:1920:flags=lanczos,crop=1080:1920:(in_w-1080)/2:0,unsharp=5:5:0.55:3:3:0.0` (`-crf 18 -g 15`), cắt lát `>= max(scene_dur + 1.5, 6.0)s`, chạy `detect_internal_cuts` (`gt(scene,0.42)`), tạo bộ logo CLB SVG (`cahn.svg`, `bac_ninh.svg`, `nam_dinh.svg`, `vleague.svg`), và trích nền poster 16:9 gốc `assets/cover_bg.png` (`1920x1080`).
-- **Motion Library Vùng Vàng (`BroadcastMotion.tsx`), `EditorialFootball.tsx` & Poster `FootballCover.tsx`:**
-  - `EditorialFootball.tsx`: xóa `<Loop>` và mọi thẻ `top < 28%`; `<Sequence>` không overlap kèm micro-entrance 4 frame; luân phiên `action` toàn màn hình và `center_data` khóa cứng vùng vàng `[34%, 60%]` có Logo CLB thật (`versus_banner`, `stat_duel`, `trap_callout`, `score_verdict`); Karaoke căn giữa không hộp nền `56px` tại `bottom: 340px`.
-  - `FootballCover.tsx`: ảnh 16:9 nguyên nét `1920x1080` nửa trên hòa mượt `#090D16` + 2 Logo CLB `96px` + Headline 2 dòng `144px` + thanh nghiêng đỏ `#E11D48` + dòng phụ `38px`.
-- **Sản xuất trọn gói `ep_cahn_bacninh_v2` & Bộ kiểm thử v2.1:**
-  - Đạt **7/7 cổng `qa_report.json` PASSED**, soi sạch 100% 9 hàng `qa_all_scenes.png` (0 quảng cáo, 0 sai đội, 0 lặp clip), `qa_motion_strip.png`, `qa_ergonomics_overlay.png` và `output/cahn-vs-bac-ninh-bay-cach-biet-o-hang-day.png`.
-  - Thời lượng thực `35.715s` (`speech_rate=1.07`, `-14.03 LUFS`, `hook_score=83`).
-  - `npx tsc --noEmit` exit `0`, `pytest -q` **56 passed**, `python scripts/janitor.py --check` **CLEAN GATE PASSED**.
+- **Bỏ trễ khung đen rỗng & tăng cỡ chữ tối thiểu (`BroadcastMotion.tsx`, `EditorialFootball.tsx`):**
+  - `EditorialReveal` bắt đầu hiện ngay từ `frame 0` (`opacity` 5 frames, stagger tối đa `2 frames`, đồng bộ với độ mờ khung thẻ `CenterDataCard` nên không bao giờ xuất hiện khung đen trống trơn ở `+0f`).
+  - Khóa cỡ chữ tối thiểu `>= 26px` cho mọi nhãn/dòng phụ trong thẻ `center_data` và `30px` cho dòng kết luận trong `ScoreSlamCard`; cảnh `s02` đổi dòng phụ thành `"CÁI BẪY CỬA TRÊN HÀNG ĐẪY"` khớp 100% lời thoại.
+- **Khóa chống tách đôi từ ghép tiếng Việt trong phụ đề (`aligner.py`, `timeline_builder.py`):**
+  - Thêm `is_locked_vi_pair` & tối ưu hóa phân đoạn theo quy hoạch động trong `chunk_words_punctuation_first`: không cắt giữa 2 từ viết hoa liền nhau (`Hàng Đẫy`, `Bắc Ninh`, `Nam Định`, `Quang Hải`, `Leo Artur`, `Hải Huy`, `Văn Công`) và không tách đôi 14 cụm 2 âm tiết tiếng Việt cố định (`tân binh`, `cựu binh`, `thế trận`, `cách biệt`, `sân khách`, `ngôi đầu`, `nổ súng`, `hai đội`, `cửa trên`, `vượt rào`, `hàng thủ`, `phản công`, `lượt đi`, `tỷ số`), giữ 4–6 từ/nhịp ưu tiên dấu câu.
+- **Sửa ảnh bìa chạm dấu & cân lại trọng tâm (`FootballCover.tsx`):**
+  - Tăng padding trên thanh đỏ `headline_accent` (`padding: "16px 40px 10px"`, `lineHeight: 1.05`) giúp dấu tiếng Việt (`5 BÀN`) nằm gọn hoàn toàn trong khung đỏ; hạ trọng tâm cụm chữ + subhead xuống `top: 49% -> bottom: 10%` loại bỏ khoảng đen thừa phía dưới.
+- **Phát âm mượt & 1 nhịp bass trầm duy nhất lúc chốt tỷ số (`pronunciation-map.json`, `audio-profile.json`, `audio_processor.py`):**
+  - Bỏ dấu gạch nối trong tên riêng (`Polking -> Pôn king`, `Leo Artur -> Lê ô Ác tua`, `Brenner -> Bren nơ`, `Raphael Santos -> Ra pha en San tốt`).
+  - Sinh `_runtime/media-library/sfx/verdict_sub_thud.wav` (0.35s, sóng sine 58Hz giảm nhanh) và trộn đúng 1 lần duy nhất ở `-18 dB` ngay đầu cảnh `is_verdict: true` kèm khoảng nghỉ `0.12s`.
+- **Vá `metadata.json` sạch 100% (`packager.py`):**
+  - Khi `script.caption_body` khác rỗng, dùng trực tiếp `caption_body` + hashtag cho cả `output/facebook_post.txt` lẫn `metadata.json["description"]`, loại bỏ hoàn toàn 4 gạch đầu dòng cũ.
+- **Khớp cảm xúc footage & chiều sâu lập luận (`models.py`, `dossier-template.json`, `topic_dossier.json`, `script.json`):**
+  - Bổ sung trường bắt buộc `form_evidence` vào `dossier-template.json` & `topic_dossier.json`, thêm `shot_mood` vào `ScriptScene` (đã đồng bộ `.schema.json`).
+  - Render lại `ep_cahn_bacninh_v2` với `s01` pha tranh chấp/đi bóng căng thẳng (CAHN #30), `s07` bổ sung dẫn chứng xác thực Bắc Ninh mới âm 3 bàn sau 12 vòng, `s08` pha dứt điểm thẳng khung thành.
+  - Đạt **7/7 cổng `qa_report.json` PASSED** (`35.247s`, `-14.02 LUFS`, `max_sync_drift=0.0133s`, 0 lỗi tách từ ghép trong 33 nhịp `.srt`), `npx tsc --noEmit` exit `0`, `pytest -q` **58 passed**, `python scripts/janitor.py --check` **CLEAN GATE PASSED**.
 
 ## 2. Đang dừng ở đâu
-- **Hoàn tất 100% phiên bản `v2.1`** với đầy đủ thành phẩm xuất bản tại `_runtime/episodes/football_reels_vi/ep_cahn_bacninh_v2/output/`.
+- **Hoàn tất 100% bản nâng cấp `v2.2`** cùng gói thành phẩm xuất bản sạch tại `_runtime/episodes/football_reels_vi/ep_cahn_bacninh_v2/output/`.
 
 ## 3. Bước kế tiếp
-- Đăng tải trực tiếp từ `output/facebook_post.txt`, `cahn-vs-bac-ninh-bay-cach-biet-o-hang-day.mp4` và `cahn-vs-bac-ninh-bay-cach-biet-o-hang-day.png`, hoặc khởi tạo kênh/tập mới bằng `scripts/init_channel.py` và `[Mode: Auto-Produce]`.
+- Sẵn sàng đăng tải trực tiếp `cahn-vs-bac-ninh-bay-cach-biet-o-hang-day.mp4`, `cahn-vs-bac-ninh-bay-cach-biet-o-hang-day.png` và `facebook_post.txt`, hoặc sản xuất tập/kênh mới với engine v2.2.

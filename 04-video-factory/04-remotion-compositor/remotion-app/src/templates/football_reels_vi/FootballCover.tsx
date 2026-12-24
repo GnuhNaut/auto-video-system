@@ -101,14 +101,14 @@ export const FootballCover: React.FC<AutoVideoProps> = ({
     <AbsoluteFill style={{ backgroundColor: "#090D16", overflow: "hidden" }}>
       {fontFaceCss ? <style>{fontFaceCss}</style> : null}
 
-      {/* TOP 58%: Native 16:9 HD Action Photo (zero vertical upscale blur) */}
+      {/* TOP 61%: Native 16:9 HD Action Photo (zero vertical upscale blur) */}
       <div
         style={{
           position: "absolute",
           top: 0,
           left: 0,
           width: "100%",
-          height: "58%",
+          height: "61%",
           overflow: "hidden",
         }}
       >
@@ -125,20 +125,20 @@ export const FootballCover: React.FC<AutoVideoProps> = ({
           />
         ) : null}
 
-        {/* Smooth mask fade from 42% -> 58% of full canvas (72% -> 100% of this 58% box) into #090D16 */}
+        {/* Smooth mask fade from 45% -> 61% of full canvas into #090D16 */}
         <AbsoluteFill
           style={{
             backgroundImage:
-              "linear-gradient(180deg, rgba(9,13,22,0.28) 0%, rgba(9,13,22,0.0) 24%, rgba(9,13,22,0.08) 58%, rgba(9,13,22,0.72) 76%, #090D16 100%)",
+              "linear-gradient(180deg, rgba(9,13,22,0.28) 0%, rgba(9,13,22,0.0) 24%, rgba(9,13,22,0.08) 58%, rgba(9,13,22,0.74) 78%, #090D16 100%)",
           }}
         />
       </div>
 
-      {/* Subtle architectural dark grid texture in lower half */}
+      {/* Lower dark canvas */}
       <div
         style={{
           position: "absolute",
-          top: "58%",
+          top: "61%",
           left: 0,
           right: 0,
           bottom: 0,
@@ -146,12 +146,12 @@ export const FootballCover: React.FC<AutoVideoProps> = ({
         }}
       />
 
-      {/* MIDDLE & LOWER POSTER ZONE (44% -> 82%) */}
+      {/* MIDDLE & LOWER POSTER ZONE (49% -> 90%: lowered ~5% to eliminate excess bottom dead space) */}
       <div
         style={{
           position: "absolute",
-          top: "44%",
-          bottom: "18%",
+          top: "49%",
+          bottom: "10%",
           left: 48,
           right: 48,
           display: "flex",
@@ -277,7 +277,7 @@ export const FootballCover: React.FC<AutoVideoProps> = ({
             <div
               style={{
                 backgroundColor: "#E11D48",
-                padding: "8px 42px 12px 42px",
+                padding: "16px 40px 10px",
                 transform: "skewX(-7deg)",
                 borderRadius: 4,
               }}
@@ -288,7 +288,7 @@ export const FootballCover: React.FC<AutoVideoProps> = ({
                   fontFamily: '"Oswald", "Be Vietnam Pro", sans-serif',
                   fontWeight: 700,
                   fontSize: 144,
-                  lineHeight: 0.94,
+                  lineHeight: 1.05,
                   color: "#FFFFFF",
                   letterSpacing: "0.02em",
                 }}

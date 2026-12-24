@@ -42,6 +42,10 @@ class ScriptScene(BaseModel):
         default="action",
         description="Layout mode: 'action' (full-bleed unobstructed footage) or 'center_data' (golden-zone motion graphic).",
     )
+    shot_mood: str = Field(
+        default="",
+        description="Intended visual/emotional tone matching the narration (e.g. 'intense_attack', 'shot_on_target', 'verdict').",
+    )
     is_verdict: bool = Field(
         default=False,
         description="Marks the score/verdict scene so audio synthesis can insert a crisp dramatic pause beforehand.",

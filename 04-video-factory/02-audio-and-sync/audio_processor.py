@@ -33,6 +33,7 @@ from aligner import (  # noqa: E402
     check_audio_tail_integrity,
     export_srt_from_alignment,
     run_deadair_report,
+    tokenize_script_text,
 )
 from models import AudioMetrics, ScriptDocument  # noqa: E402
 from tts_adapter import load_voice_config, synthesize_speech  # noqa: E402
@@ -165,6 +166,91 @@ def _safe_finite(val: Any) -> float | None:
         return f if math.isfinite(f) else None
     except (TypeError, ValueError):
         return None
+
+
+def ensure_verdict_sub_thud(
+    project_root: Path = PROJECT_ROOT,
+    *,
+    duration_sec: float = 0.35,
+    freq_hz: float = 58.0,
+    sample_rate: int = 48000,
+) -> Path:
+    """Generate a compact 0.35s 58Hz fast-decay sub-bass thud into `_runtime/media-library/sfx/verdict_sub_thud.wav`."""
+    sfx_dir = project_root / "_runtime" / "media-library" / "sfx"
+    sfx_dir.mkdir(parents=True, exist_ok=True)
+    out_wav = sfx_dir / "verdict_sub_thud.wav"
+    if out_wav.is_file() and out_wav.stat().st_size > 8000:
+        return out_wav
+
+    n_samples = int(round(duration_sec * sample_rate))
+    t = np.arange(n_samples, dtype=np.float64) / float(sample_rate)
+    # 58Hz pure sub-sine with gentle 8ms attack and fast exponential decay (warm, zero click/harshness)
+    attack = np.minimum(1.0, t / 0.008)
+    decay = np.exp(-t * 11.5)
+    # Slight sub pitch settle 62Hz -> 58Hz over first 60ms for broadcast punch
+    phase = 2.0 * math.pi * (freq_hz * t + 4.0 * 0.06 * (1.0 - np.exp(-t / 0.06)))
+    mono = np.sin(phase) * attack * decay
+    # Taper final 15ms to exact zero
+    tail_n = max(1, int(0.015 * sample_rate))
+    mono[-tail_n:] *= np.linspace(1.0, 0.0, tail_n)
+
+    peak = float(np.max(np.abs(mono))) or 1.0
+    mono = (mono / peak) * 0.85
+    stereo = np.stack([mono, mono], axis=1)
+    pcm = np.clip(stereo * 32767.0, -32767.0, 32767.0).astype("<i2")
+
+    with wave.open(str(out_wav), "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(pcm.tobytes())
+    return out_wav
+
+
+def _mix_verdict_thud_at_time(
+    voice_wav: Path,
+    thud_wav: Path,
+    *,
+    start_sec: float,
+    gain_db: float = -18.0,
+) -> None:
+    """Mix a single subtle sub-thud sample-accurately into `voice_wav` at `start_sec` (in-place)."""
+    with wave.open(str(voice_wav), "rb") as vf:
+        sr = vf.getframerate()
+        nch = vf.getnchannels()
+        sw = vf.getsampwidth()
+        v_raw = vf.readframes(vf.getnframes())
+    if sw != 2:
+        return
+    with wave.open(str(thud_wav), "rb") as tf:
+        t_sr = tf.getframerate()
+        t_ch = tf.getnchannels()
+        t_raw = tf.readframes(tf.getnframes())
+    if t_sr != sr:
+        return
+
+    voice = np.frombuffer(v_raw, dtype="<i2").astype(np.float64).reshape(-1, nch)
+    thud = np.frombuffer(t_raw, dtype="<i2").astype(np.float64).reshape(-1, t_ch)
+    if t_ch == 2 and nch == 1:
+        thud = thud.mean(axis=1, keepdims=True)
+    elif t_ch == 1 and nch == 2:
+        thud = np.repeat(thud, 2, axis=1)
+
+    gain = 10.0 ** (gain_db / 20.0)
+    start_idx = max(0, min(len(voice) - 1, int(round(start_sec * sr))))
+    end_idx = min(len(voice), start_idx + len(thud))
+    if end_idx <= start_idx:
+        return
+
+    mixed = voice.copy()
+    mixed[start_idx:end_idx] += thud[: end_idx - start_idx] * gain
+    pcm = np.clip(mixed, -32767.0, 32767.0).astype("<i2")
+
+    with wave.open(str(voice_wav), "wb") as wf:
+        wf.setnchannels(nch)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm.tobytes())
 
 
 def _concat_wavs_with_pause(wav_a: Path, wav_b: Path, pause_sec: float, out_wav: Path) -> Path:
@@ -417,6 +503,24 @@ def run_audio_sync_stage(
         language=script.language,
         engine_override=whisper_engine,
     )
+
+    # Mix single subtle 58Hz sub-thud (-18 dB) exactly once at the start of the `is_verdict: true` scene
+    verdict_thud_sec: float | None = None
+    if verdict_idx is not None:
+        thud_wav = ensure_verdict_sub_thud(project_root)
+        pre_token_count = sum(max(1, len(tokenize_script_text(s.text))) for s in script.scenes[:verdict_idx])
+        if 0 < pre_token_count < len(alignment.words):
+            verdict_thud_sec = float(alignment.words[pre_token_count].start)
+        else:
+            verdict_thud_sec = max(0.0, alignment.duration_sec * (verdict_idx / max(1, len(script.scenes))))
+        verdict_thud_db = float(audio_profile.get("verdict_thud_db", -18.0))
+        _mix_verdict_thud_at_time(
+            clean_wav,
+            thud_wav,
+            start_sec=verdict_thud_sec,
+            gain_db=verdict_thud_db,
+        )
+
     tail_check = check_audio_tail_integrity(
         clean_wav,
         alignment,
@@ -435,6 +539,7 @@ def run_audio_sync_stage(
         "deadair_cuts": len(deadair.get("cuts", [])),
         "audio_metrics": metrics.model_dump(),
         "tail_integrity": tail_check,
+        "verdict_thud_sec": verdict_thud_sec,
     }
 
 

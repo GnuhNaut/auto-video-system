@@ -1,11 +1,12 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "2.2",
   "episode_id": "",
   "channel_id": "ch_template_001",
   "layers": {
     "crowd_belief": "Niềm tin phổ biến nhưng sai lệch hoặc thiếu chiều sâu của đám đông.",
     "hidden_number": "1-2 con số sự thật có kiểm chứng đảo ngược nhận định thông thường.",
     "tactical_clash": "Mâu thuẫn chiến thuật, động cơ và điểm gãy cốt lõi.",
+    "form_evidence": "Thống kê ghi bàn/thủng lưới hoặc hiệu suất thực tế gần nhất (bắt buộc có bằng chứng phong độ, không suy luận 1 chiều từ BXH).",
     "discreet_angle": "Góc nhìn thế trận sắc sảo, an toàn chính sách 100%.",
     "sharp_verdict": "Kết luận dứt khoát, trọn vẹn ngữ pháp."
   },

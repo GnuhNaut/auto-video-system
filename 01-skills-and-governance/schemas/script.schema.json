@@ -28,6 +28,12 @@
           "title": "Visual Mode",
           "type": "string"
         },
+        "shot_mood": {
+          "default": "",
+          "description": "Intended visual/emotional tone matching the narration (e.g. 'intense_attack', 'shot_on_target', 'verdict').",
+          "title": "Shot Mood",
+          "type": "string"
+        },
         "is_verdict": {
           "default": false,
           "description": "Marks the score/verdict scene so audio synthesis can insert a crisp dramatic pause beforehand.",

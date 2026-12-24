@@ -232,19 +232,128 @@ def map_whisper_timings_to_script(
     return result
 
 
-def _split_balanced_range(segment: list[WordTiming], max_words: int = 6) -> list[list[WordTiming]]:
-    """Split a single clause/sentence into balanced 4-6 word beats (never creating a 1-word orphan)."""
+VI_LOCKED_COMPOUNDS: frozenset[str] = frozenset(
+    {
+        "tân binh",
+        "cựu binh",
+        "thế trận",
+        "cách biệt",
+        "sân khách",
+        "ngôi đầu",
+        "nổ súng",
+        "hai đội",
+        "cửa trên",
+        "vượt rào",
+        "hàng thủ",
+        "phản công",
+        "lượt đi",
+        "tỷ số",
+    }
+)
+
+
+def _strip_edge_punct(token: str) -> str:
+    return re.sub(r"^[^\w]+|[^\w]+$", "", token, flags=re.UNICODE)
+
+
+def _starts_with_upper(token: str) -> bool:
+    clean = _strip_edge_punct(token)
+    if not clean:
+        return False
+    ch = clean[0]
+    return ch.isalpha() and ch == ch.upper() and ch != ch.lower()
+
+
+def is_locked_vi_pair(left_word: str, right_word: str) -> bool:
+    """Return True when splitting between `left_word` and `right_word` would break a Vietnamese
+    compound phrase or a multi-word proper noun (e.g. 'Hàng Đẫy', 'tân binh', 'ngôi đầu').
+    """
+    # Never glue across explicit punctuation
+    if re.search(r"[.,;:?!]$", left_word.strip()):
+        return False
+    a = _strip_edge_punct(left_word)
+    b = _strip_edge_punct(right_word)
+    if not a or not b:
+        return False
+    # 1. Fixed 2-syllable Vietnamese football/editorial compounds
+    if f"{a.lower()} {b.lower()}" in VI_LOCKED_COMPOUNDS:
+        return True
+    # 2. Two consecutive capitalized proper-noun tokens (e.g. Hàng Đẫy, Bắc Ninh, Nam Định, Quang Hải, Leo Artur)
+    # Exclude all-caps abbreviations paired with another proper noun only? Actually keeping consecutive
+    # proper nouns together (unless left is all-caps acronym like CAHN followed by a lowercase word) works cleanly!
+    # Avoid gluing all-caps acronym like "CAHN" to a sentence-unrelated capitalized word? No, if both are Title-Case
+    # proper nouns (first char upper, not both all-caps acronyms) keep them together!
+    if _starts_with_upper(left_word) and _starts_with_upper(right_word):
+        # Don't glue an all-caps acronym (e.g. "CAHN") to an unrelated capitalized token unless both are proper names
+        if not (a.isupper() and len(a) >= 2 and not b.isupper()):
+            return True
+    return False
+
+
+def _split_balanced_range(
+    segment: list[WordTiming],
+    *,
+    min_words: int = 4,
+    max_words: int = 6,
+) -> list[list[WordTiming]]:
+    """Split a single clause into balanced 4-6 word beats without splitting Vietnamese compounds or proper nouns."""
     n = len(segment)
     if n == 0:
         return []
     if n <= max_words:
         return [segment]
+
+    # Dynamic programming / greedy lookahead to pick clean cut indices inside [pos+min_words .. pos+max_words]
+    # minimizing deviation from ideal chunk size and heavily penalizing any cut that breaks a locked pair or leaves 1-word tail.
     num_chunks = math.ceil(n / float(max_words))
+    ideal = n / float(num_chunks)
+
+    # DP over positions 0..n
+    INF = 1e9
+    dp: list[float] = [INF] * (n + 1)
+    parent: list[int] = [-1] * (n + 1)
+    dp[0] = 0.0
+
+    for i in range(n):
+        if dp[i] >= INF:
+            continue
+        # Allowed chunk lengths: primarily [min_words..max_words], with soft fallback [3, max_words+1] if locked pairs force it
+        for step in range(2, max_words + 2):
+            j = i + step
+            if j > n:
+                break
+            # Avoid leaving a 1-word orphan tail
+            if j < n and (n - j) == 1:
+                continue
+            cost = abs(step - ideal) * 1.5
+            if step < min_words:
+                cost += 6.0 if step == min_words - 1 else 18.0
+            elif step > max_words:
+                cost += 8.0
+            # Heavy penalty for cutting inside a locked compound / proper-noun pair
+            if j < n and is_locked_vi_pair(segment[j - 1].word, segment[j].word):
+                cost += 100.0
+            cand = dp[i] + cost
+            if cand < dp[j]:
+                dp[j] = cand
+                parent[j] = i
+
+    if parent[n] != -1:
+        bounds: list[tuple[int, int]] = []
+        cur = n
+        while cur > 0:
+            prev = parent[cur]
+            bounds.append((prev, cur))
+            cur = prev
+        bounds.reverse()
+        return [segment[a:b] for a, b in bounds]
+
+    # Fallback balanced split
     base, rem = divmod(n, num_chunks)
     out: list[list[WordTiming]] = []
     pos = 0
-    for i in range(num_chunks):
-        size = base + (1 if i < rem else 0)
+    for idx in range(num_chunks):
+        size = base + (1 if idx < rem else 0)
         out.append(segment[pos : pos + size])
         pos += size
     return out
@@ -300,15 +409,15 @@ def chunk_words_punctuation_first(
                     continue
             merged_clauses.append(cl)
 
-        # Step 3: Balance each clause into 4-6 word beats (no 1-word orphans)
+        # Step 3: Balance each clause into 4-6 word beats (no 1-word orphans, no broken VI compounds)
         sent_chunks: list[list[WordTiming]] = []
         for cl in merged_clauses:
-            sent_chunks.extend(_split_balanced_range(cl, max_words=max_words))
+            sent_chunks.extend(_split_balanced_range(cl, min_words=min_words, max_words=max_words))
 
         # Safety: if the last chunk inside this sentence still has 1 word, rebalance with previous chunk in same sentence
         if len(sent_chunks) >= 2 and len(sent_chunks[-1]) == 1:
             combined = [*sent_chunks[-2], *sent_chunks[-1]]
-            sent_chunks[-2:] = _split_balanced_range(combined, max_words=max_words)
+            sent_chunks[-2:] = _split_balanced_range(combined, min_words=min_words, max_words=max_words)
 
         all_chunks.extend(sent_chunks)
 
