@@ -1,6 +1,8 @@
 import React from "react";
 import { Composition, type CalculateMetadataFunction } from "remotion";
 import { MainVideo } from "./templates/_template/MainVideo";
+import { EditorialFootball } from "./templates/football_reels_vi/EditorialFootball";
+import { FootballCover } from "./templates/football_reels_vi/FootballCover";
 import type { AutoVideoProps } from "./types";
 
 /**
@@ -10,6 +12,7 @@ import type { AutoVideoProps } from "./types";
  */
 export const TEMPLATE_REGISTRY: Record<string, React.FC<AutoVideoProps>> = {
   _template: MainVideo,
+  football_reels_vi: EditorialFootball,
 };
 
 export const ChannelRouter: React.FC<AutoVideoProps> = (props) => {
@@ -66,10 +69,16 @@ const defaultProps: AutoVideoProps = {
       scene_id: "s01",
       asset_type: "motion_card",
       headline: "AUTO-VIDEO-SYSTEM",
-      body_hint: "Flat intentional editorial template (16:9 & 9:16)",
+      body_hint: "",
     },
   },
   fontUrls: [],
+  thumbnailText: "CẦN 5 BÀN",
+  coverData: {
+    league: "V-LEAGUE",
+    matchup: "CAHN vs BẮC NINH",
+    subhead: "BẪY CỬA TRÊN HÀNG ĐẪY",
+  },
 };
 
 const calculateMetadata: CalculateMetadataFunction<AutoVideoProps> = async ({ props }) => {
@@ -84,15 +93,26 @@ const calculateMetadata: CalculateMetadataFunction<AutoVideoProps> = async ({ pr
 
 export const RemotionRoot: React.FC = () => {
   return (
-    <Composition
-      id="AutoVideoMain"
-      component={ChannelRouter}
-      durationInFrames={150}
-      fps={30}
-      width={1080}
-      height={1920}
-      defaultProps={defaultProps}
-      calculateMetadata={calculateMetadata}
-    />
+    <>
+      <Composition
+        id="AutoVideoMain"
+        component={ChannelRouter}
+        durationInFrames={150}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={defaultProps}
+        calculateMetadata={calculateMetadata}
+      />
+      <Composition
+        id="FootballCover"
+        component={FootballCover}
+        durationInFrames={1}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={defaultProps}
+      />
+    </>
   );
 };

@@ -31,6 +31,20 @@
           "description": "Matches [ON SCREEN: ...] cue from yt-script.",
           "title": "On Screen Text"
         },
+        "display_data": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Structured display payload consumed by channel broadcast templates (never visual_cue).",
+          "title": "Display Data"
+        },
         "sfx_tag": {
           "anyOf": [
             {
@@ -83,6 +97,32 @@
       "description": "Thumbnail overlay text (<= 3 words recommended).",
       "title": "Thumbnail Text",
       "type": "string"
+    },
+    "caption_body": {
+      "default": "",
+      "description": "Natural 2-3 line Reels/social caption without internal channel_id.",
+      "title": "Caption Body",
+      "type": "string"
+    },
+    "pinned_comment": {
+      "default": "",
+      "description": "Natural audience discussion question for pinned comment.",
+      "title": "Pinned Comment",
+      "type": "string"
+    },
+    "cover_data": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Optional metadata for dedicated cover composition (league, matchup, subhead, source_scene_id, frame_offset_sec).",
+      "title": "Cover Data"
     },
     "aspect_ratio": {
       "enum": [

@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0",
+  "channel_id": "football_reels_vi",
+  "description": "Từ điển phiên âm dành riêng cho VieNeu-TTS (chỉ áp dụng trước bước đọc thoại, không thay đổi script.json hay phụ đề).",
+  "replacements": {
+    "CAHN": "Công An Hà Nội",
+    "LPBank": "Lờ Pê Banh",
+    "V-League": "Vê Lích",
+    "SVĐ": "sân vận động",
+    "HLV": "huấn luyện viên",
+    "Polking": "Pôn-king",
+    "Leo Artur": "Lê-ô Ác-tua",
+    "Brenner": "Brên-nơ",
+    "Raphael Santos": "Ra-pha-en San-tốt",
+    "Rafael Santos": "Ra-pha-en San-tốt",
+    "FC": "Ép Xê"
+  },
+  "enable_smart_vi_rules": true
+}

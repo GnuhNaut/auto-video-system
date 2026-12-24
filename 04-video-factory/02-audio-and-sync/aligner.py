@@ -1,7 +1,8 @@
-"""Word-level alignment (WhisperX / faster-whisper / cli / mock) + SRT export + deadair.py integration."""
+"""Word-level alignment (WhisperX / faster-whisper / cli / mock) + exact-script mapping + SRT export + deadair.py."""
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import re
@@ -38,6 +39,132 @@ def _wav_duration_sec(wav_path: Path) -> float:
         frames = wf.getnframes()
         rate = wf.getframerate()
         return max(0.1, frames / float(rate))
+
+
+def _normalize_align_token(token: str) -> str:
+    """Strip punctuation and lowercase for difflib anchor alignment."""
+    cleaned = re.sub(r"[^\w]+", "", token.lower(), flags=re.UNICODE)
+    return cleaned if cleaned else f"\x00{token.lower()}"
+
+
+def _token_weight(token: str) -> float:
+    cleaned = re.sub(r"[^\w]+", "", token, flags=re.UNICODE)
+    return float(max(1, len(cleaned) or len(token)))
+
+
+def _distribute_span(tokens: list[str], start: float, end: float) -> list[tuple[float, float]]:
+    if not tokens:
+        return []
+    safe_end = max(end, start + 0.01 * len(tokens))
+    total_dur = safe_end - start
+    weights = [_token_weight(t) for t in tokens]
+    weight_sum = sum(weights) or float(len(tokens))
+    spans: list[tuple[float, float]] = []
+    cur = start
+    for idx, w in enumerate(weights):
+        nxt = safe_end if idx == len(weights) - 1 else cur + total_dur * (w / weight_sum)
+        spans.append((cur, max(cur + 0.01, nxt)))
+        cur = nxt
+    return spans
+
+
+def map_whisper_timings_to_script(
+    whisper_words: list[WordTiming],
+    script_text: str,
+    *,
+    total_duration: float | None = None,
+) -> list[WordTiming]:
+    """Project Whisper word timings onto 100% verbatim tokens from script_text.
+
+    - Never displays Whisper's guessed words.
+    - Uses difflib.SequenceMatcher on normalized tokens to anchor exact matches.
+    - Smoothly interpolates mismatched/expanded spans (e.g. 'CAHN' vs 'Công An Hà Nội',
+      'thắng 4-0' vs 'tháng 4 không') by token length between adjacent anchors.
+    - Guarantees strictly monotonic timestamps with `end > start` for every word.
+    """
+    script_tokens = re.findall(r"\S+", script_text.strip())
+    if not script_tokens:
+        return list(whisper_words)
+
+    if not whisper_words:
+        dur = max(0.2, float(total_duration or len(script_tokens) * 0.25))
+        spans = _distribute_span(script_tokens, 0.0, dur)
+        return [
+            WordTiming(word=tok, start=round(s, 3), end=round(max(s + 0.01, e), 3))
+            for tok, (s, e) in zip(script_tokens, spans)
+        ]
+
+    max_end = max(
+        float(total_duration or 0.0),
+        max(float(w.end) for w in whisper_words),
+        0.1,
+    )
+    norm_script = [_normalize_align_token(t) for t in script_tokens]
+    norm_whisper = [_normalize_align_token(w.word) for w in whisper_words]
+
+    n = len(script_tokens)
+    raw_spans: list[tuple[float, float] | None] = [None] * n
+    matcher = difflib.SequenceMatcher(None, norm_script, norm_whisper, autojunk=False)
+
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            for offset in range(i2 - i1):
+                w = whisper_words[j1 + offset]
+                s = max(0.0, float(w.start))
+                e = max(s + 0.01, float(w.end))
+                raw_spans[i1 + offset] = (s, e)
+        elif tag == "replace":
+            w_start = max(0.0, float(whisper_words[j1].start))
+            w_end = max(w_start + 0.01 * (i2 - i1), float(whisper_words[j2 - 1].end))
+            distributed = _distribute_span(script_tokens[i1:i2], w_start, w_end)
+            for offset, span in enumerate(distributed):
+                raw_spans[i1 + offset] = span
+        # "delete" stays None for gap interpolation; "insert" is extra Whisper output ignored
+
+    # Interpolate any unmapped ("delete") runs between their immediate anchors
+    idx = 0
+    while idx < n:
+        if raw_spans[idx] is not None:
+            idx += 1
+            continue
+        run_start = idx
+        while idx < n and raw_spans[idx] is None:
+            idx += 1
+        run_end = idx
+        count = run_end - run_start
+
+        left_t = raw_spans[run_start - 1][1] if run_start > 0 and raw_spans[run_start - 1] is not None else 0.0
+        right_t = raw_spans[run_end][0] if run_end < n and raw_spans[run_end] is not None else max_end
+
+        if right_t - left_t >= 0.015 * count:
+            distributed = _distribute_span(script_tokens[run_start:run_end], left_t, right_t)
+            for offset, span in enumerate(distributed):
+                raw_spans[run_start + offset] = span
+        else:
+            # Tight/zero gap between anchors: borrow room cleanly from adjacent anchor(s)
+            grp_start = run_start - 1 if run_start > 0 and raw_spans[run_start - 1] is not None else run_start
+            grp_end = run_end + 1 if run_end < n and raw_spans[run_end] is not None else run_end
+            win_start = raw_spans[grp_start][0] if grp_start < run_start and raw_spans[grp_start] is not None else left_t
+            win_end = raw_spans[grp_end - 1][1] if grp_end > run_end and raw_spans[grp_end - 1] is not None else right_t
+            if win_end <= win_start:
+                win_end = win_start + 0.04 * (grp_end - grp_start)
+            distributed = _distribute_span(script_tokens[grp_start:grp_end], win_start, win_end)
+            for offset, span in enumerate(distributed):
+                raw_spans[grp_start + offset] = span
+
+    # Enforce strict monotonic progression with end > start after 3-decimal rounding
+    result: list[WordTiming] = []
+    prev_end = 0.0
+    for tok, span in zip(script_tokens, raw_spans):
+        s_raw, e_raw = span if span is not None else (prev_end, prev_end + 0.05)
+        s = round(max(prev_end, max(0.0, s_raw)), 3)
+        e = round(max(s + 0.01, e_raw), 3)
+        if e <= s:
+            e = round(s + 0.01, 3)
+        result.append(WordTiming(word=tok, start=s, end=e))
+        prev_end = e
+
+    return result
 
 
 def _mock_align(wav_path: Path, text: str) -> AlignmentDocument:
@@ -179,6 +306,8 @@ def align_audio(
 ) -> AlignmentDocument:
     """Produce word-level alignment.json validated against AlignmentDocument.
 
+    Always maps Whisper timings back onto 100% verbatim words from `script_text` so
+    misheard ASR text never appears in subtitles or captions.
     Never silently falls back to mock; mock alignment runs ONLY when engine == 'mock'.
     """
     engine = (engine_override or get_env("WHISPER_ENGINE", "faster-whisper")).strip().lower()
@@ -188,11 +317,17 @@ def align_audio(
     if engine == "mock":
         doc = _mock_align(wav_path, script_text)
     elif engine == "faster-whisper":
-        doc = _align_faster_whisper(wav_path, model_name, device, language)
+        raw_doc = _align_faster_whisper(wav_path, model_name, device, language)
+        mapped = map_whisper_timings_to_script(raw_doc.words, script_text, total_duration=raw_doc.duration_sec)
+        doc = AlignmentDocument(duration_sec=round(max(raw_doc.duration_sec, mapped[-1].end), 3), words=mapped)
     elif engine == "whisperx":
-        doc = _align_whisperx(wav_path, model_name, device, language)
+        raw_doc = _align_whisperx(wav_path, model_name, device, language)
+        mapped = map_whisper_timings_to_script(raw_doc.words, script_text, total_duration=raw_doc.duration_sec)
+        doc = AlignmentDocument(duration_sec=round(max(raw_doc.duration_sec, mapped[-1].end), 3), words=mapped)
     elif engine == "cli":
-        doc = _align_cli(wav_path, output_alignment_json, model_name, language, cmd_template=whisper_cmd_override)
+        raw_doc = _align_cli(wav_path, output_alignment_json, model_name, language, cmd_template=whisper_cmd_override)
+        mapped = map_whisper_timings_to_script(raw_doc.words, script_text, total_duration=raw_doc.duration_sec)
+        doc = AlignmentDocument(duration_sec=round(max(raw_doc.duration_sec, mapped[-1].end), 3), words=mapped)
     else:
         raise ValueError(f"Unsupported WHISPER_ENGINE '{engine}'. Expected: faster-whisper | whisperx | cli | mock.")
 
@@ -212,22 +347,53 @@ def _fmt_srt_time(seconds: float) -> str:
 def export_srt_from_alignment(
     alignment: AlignmentDocument,
     output_srt: Path,
-    words_per_cue: int = 7,
+    words_per_cue: int = 6,
 ) -> Path:
-    """Export clean .srt subtitles grouped from word-level alignment."""
+    """Export clean .srt subtitles grouped into balanced 5-7 word beats with tail locked to duration_sec."""
     output_srt.parent.mkdir(parents=True, exist_ok=True)
-    blocks: list[str] = []
     words = alignment.words
-    cue_idx = 1
-    for i in range(0, len(words), words_per_cue):
-        chunk = words[i : i + words_per_cue]
-        if not chunk:
-            continue
+    chunks: list[list[WordTiming]] = []
+    cur: list[WordTiming] = []
+    target = max(5, min(7, words_per_cue))
+
+    for idx, w in enumerate(words):
+        cur.append(w)
+        ends_sentence = bool(re.search(r"[.?!;:]$", w.word))
+        ends_clause = w.word.endswith(",")
+        next_w = words[idx + 1] if idx + 1 < len(words) else None
+        remaining = len(words) - 1 - idx
+
+        if ends_sentence and len(cur) >= 4:
+            chunks.append(cur)
+            cur = []
+        elif ends_clause and len(cur) >= 5:
+            chunks.append(cur)
+            cur = []
+        elif len(cur) >= 7:
+            chunks.append(cur)
+            cur = []
+        elif len(cur) >= target:
+            if next_w and re.search(r"[.?!;:,]$", next_w.word):
+                continue
+            if remaining >= 4:
+                chunks.append(cur)
+                cur = []
+
+    if cur:
+        chunks.append(cur)
+
+    # Merge any trailing short 1-3 word fragment into the preceding block so final cues stay balanced
+    if len(chunks) >= 2 and len(chunks[-1]) <= 3 and len(chunks[-2]) + len(chunks[-1]) <= 8:
+        chunks[-2].extend(chunks[-1])
+        chunks.pop()
+
+    blocks: list[str] = []
+    for cue_idx, chunk in enumerate(chunks, start=1):
         start_ts = _fmt_srt_time(chunk[0].start)
-        end_ts = _fmt_srt_time(chunk[-1].end)
+        end_sec = max(chunk[-1].end, alignment.duration_sec) if cue_idx == len(chunks) else chunk[-1].end
+        end_ts = _fmt_srt_time(end_sec)
         text = " ".join(w.word for w in chunk)
         blocks.append(f"{cue_idx}\n{start_ts} --> {end_ts}\n{text}\n")
-        cue_idx += 1
     output_srt.write_text("\n".join(blocks), encoding="utf-8")
     return output_srt
 

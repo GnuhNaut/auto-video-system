@@ -1,10 +1,15 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "2.0",
   "channel_id": "football_reels_vi",
+  "style_identity": "editorial_sports_broadcast",
+  "style_references": [
+    "The Athletic editorial sports graphics",
+    "Opta Sports flat broadcast data overlays"
+  ],
   "aspect_ratio": "9:16",
   "supported_aspect_ratios": [
-    "16:9",
-    "9:16"
+    "9:16",
+    "16:9"
   ],
   "language": "vi",
   "supported_languages": [
@@ -14,33 +19,67 @@
   "color_palette": {
     "style": "flat_intentional",
     "forbid_default_ai_gradients": true,
-    "background": "#121417",
-    "surface": "#1C2026",
-    "primary_text": "#F5F2EB",
-    "secondary_text": "#A6ADB8",
-    "accent": "#E85D2A"
+    "forbid_neon_glow": true,
+    "background": "#0F131A",
+    "surface": "#1A202C",
+    "border": "#2D3748",
+    "primary_text": "#F8FAFC",
+    "secondary_text": "#94A3B8",
+    "accent": "#E63946",
+    "accent_secondary": "#E9C46A"
   },
   "typography": {
-    "heading_font": "Be Vietnam Pro Bold",
-    "body_font": "Inter Medium",
-    "subtitle_font": "Be Vietnam Pro ExtraBold",
+    "heading_font": "Oswald",
+    "body_font": "Be Vietnam Pro",
+    "subtitle_font": "Be Vietnam Pro",
+    "mono_font": "JetBrains Mono",
     "subtitle_case": "sentence",
+    "subtitle_words_per_beat": [
+      3,
+      5
+    ],
     "min_contrast_ratio": 7.0
   },
+  "safe_zone": {
+    "vertical_9_16": {
+      "top": 180,
+      "bottom": 340,
+      "left": 48,
+      "right": 140
+    },
+    "horizontal_16_9": {
+      "top": 56,
+      "bottom": 84,
+      "left": 80,
+      "right": 80
+    }
+  },
+  "broadcast_identity": {
+    "default_league_label": "LPBANK V-LEAGUE 2026/27 · ĐÁ BÙ VÒNG 8",
+    "channel_tag": "EDITORIAL FOOTBALL",
+    "corner_radius_px": 2,
+    "use_tabular_nums": true
+  },
   "pacing": {
-    "avg_cut_interval_seconds": 2.8,
-    "hook_cut_interval_seconds": 1.5,
-    "max_static_shot_seconds": 4.0,
-    "pattern_interrupt_every_seconds": 12.0
+    "avg_cut_interval_seconds": 2.4,
+    "hook_cut_interval_seconds": 1.4,
+    "max_static_shot_seconds": 3.5,
+    "pattern_interrupt_every_seconds": 10.0
   },
   "visual_motifs": {
     "signature_elements": [
-      "editorial_grid_lines",
-      "subtle_paper_grain_overlay",
-      "high_contrast_callout_cards"
+      "flat_top_league_chyron_bar",
+      "angular_opta_stat_callout_cards",
+      "hairline_1px_broadcast_grid",
+      "left_crimson_accent_rules",
+      "sand_gold_tabular_metrics",
+      "minimalist_3_to_5_word_vietnamese_subtitles"
     ],
     "banned_ai_slop_traits": [
+      "neon_green_#00E676_glow",
+      "outer_glow_or_box_shadow_bloom",
       "neon_purple_cyan_gradient",
+      "glassmorphism_blur_cards",
       "plastic_glossy_3d_skin",
       "generic_stock_glow",
       "cluttered_center_composition"
@@ -51,6 +90,6 @@
     "forbid_direct_competitor_palette_copy": true,
     "forbid_competitor_layout_duplication": true,
     "require_visual_qa_before_render": true,
-    "notes": "Học cấu trúc kể chuyện và nhịp thị giác từ đối thủ nhưng luôn khóa bản sắc riêng qua bảng màu, font và motif độc quyền của kênh."
+    "notes": "Chuẩn Editorial Sports Broadcast phẳng, sắc nét, tương phản cao lấy cảm hứng kỷ luật đồ họa The Athletic / Opta; cấm tuyệt đối màu xanh neon #00E676, hiệu ứng glow và gradient AI."
   }
 }

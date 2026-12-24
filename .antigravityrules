@@ -1,4 +1,4 @@
-# ANTIGRAVITY RULES — `auto-video-system` (v1.0)
+# ANTIGRAVITY RULES — `auto-video-system` (v1.1)
 
 Bắt buộc đọc và tuân thủ ngay từ đầu mọi phiên làm việc.
 
@@ -13,7 +13,15 @@ Trước khi thực hiện hoặc trả lời bất kỳ yêu cầu nào, phân 
 | Thiết kế phong cách kênh, chống AI Slop, Brand DNA, duyệt ảnh Visual QA | Art Director | `01-skills-and-governance/agents/03-art-director.md` |
 | Kiểm tra tiến độ `STATE.md`, đọc Audience Retention, đối chiếu `audit_log.json` bắt lỗi | QA Auditor | `01-skills-and-governance/agents/04-auditor.md` |
 
-- **Luật tách phiên:** Nếu yêu cầu gộp từ 2 vai trò trở lên, **bắt buộc dừng lại** và đề nghị người dùng tách thành từng bước riêng theo vai trò để tránh loãng ngữ cảnh.
+- **Luật tách phiên:** Nếu yêu cầu gộp từ 2 vai trò trở lên (và KHÔNG kích hoạt `[Mode: Auto-Produce]`), **bắt buộc dừng lại** và đề nghị người dùng tách thành từng bước riêng theo vai trò để tránh loãng ngữ cảnh.
+
+### `[Mode: Auto-Produce]` (Chế độ sản xuất video trọn gói 1 lượt)
+
+- Khi người dùng yêu cầu sản xuất video trọn gói (hoặc gắn tag `[Auto-Produce]` / `[Mode: Auto-Produce]`), Agent được phép chạy xuyên suốt trong **cùng 1 phiên duy nhất** mà **bỏ qua luật tách phiên**:
+  - Kịch bản (`script.json` + kiểm định `script_gate.py`) → Âm thanh & căn chỉnh (`voice_clean.wav` + `alignment.json`) → Tải/cắt footage & tài nguyên (`assets/`) → Render Remotion (`raw_video.mp4`) → Tự kiểm duyệt 4 ảnh `qa_frames/` bằng mắt → Tự sửa lỗi nếu phát hiện sai sót → Đóng gói thành phẩm cuối (`output/`).
+- **Kỷ luật bắt buộc giữ nguyên trong `[Mode: Auto-Produce]`:**
+  - Tuân thủ đầy đủ 5 luật chống xả rác bên dưới và bắt buộc vượt qua Clean Gate (`python scripts/janitor.py --check`, exit code `0`).
+  - Giữ nguyên độ bám sát bộ skill gốc `youtube-agent-skill` (`hookscore.py`, `title.py`, `deadair.py`, `chapters.py`) và không tự bịa số liệu hay công thức.
 
 ## 2. Workspace Hygiene Rules (5 luật chống xả rác)
 

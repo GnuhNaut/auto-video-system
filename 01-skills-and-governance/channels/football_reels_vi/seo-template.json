@@ -1,20 +1,33 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "2.1",
   "channel_id": "football_reels_vi",
+  "channel_display_name": "Góc Chiến Thuật Bóng Đá Việt",
   "anti_footprint": {
     "unique_description_structure_per_channel": true,
     "forbid_shared_boilerplate": true
+  },
+  "title_rules": {
+    "max_length_chars": 55,
+    "mobile_safe_chars": 40,
+    "allow_emoji_spam": false,
+    "max_emojis": 0,
+    "max_all_caps_words": 2,
+    "thumbnail_max_words": 3,
+    "forbid_title_thumbnail_overlap": true,
+    "require_concrete_figure_or_name": true
   },
   "description_template": {
     "sections": [
       "{episode_hook_summary}",
       "",
+      "Điểm nhấn chiến thuật & dữ liệu:",
       "{key_takeaways_bullets}",
       "",
       "{channel_specific_cta}",
       "",
       "{hashtags}"
     ],
+    "first_two_lines_search_intent": true,
     "max_length_chars": 4500,
     "keyword_in_first_10s_spoken_script": true,
     "forbid_keyword_stuffing": true
@@ -22,9 +35,15 @@
   "hashtags": {
     "min_count": 3,
     "max_count": 5,
-    "always_include": []
+    "always_include": [
+      "#vleague",
+      "#cahn",
+      "#bacninh",
+      "#nhandinhbongda"
+    ],
+    "forbid_unrelated_tags": true
   },
-  "pinned_comment_template": "{open_ended_question_related_to_episode}",
+  "pinned_comment_template": "Bạn dự đoán tỷ số nào cho trận này và yếu tố chiến thuật nào sẽ định đoạt cục diện? Bình luận góc nhìn của bạn bên dưới.",
   "banned_words": [
     "kèo",
     "nhà cái",
@@ -34,7 +53,10 @@
     "kèo chấp",
     "xuống tiền",
     "tất tay",
-    "bóng rung"
+    "bóng rung",
+    "cực gắt",
+    "đại chiến nảy lửa",
+    "không thể bỏ lỡ"
   ],
   "export_flags": {
     "filename_slug_from_title": true,

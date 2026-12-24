@@ -1,6 +1,6 @@
 # SKILL INVENTORY — `01-skills-and-governance/skills-official/`
 
-Tài liệu kiểm kê nguyên bản các skill và công cụ đã được clone trực tiếp trên đĩa (không tự suy diễn, không thêm bớt).
+Tài liệu kiểm kê đầy đủ toàn bộ các bộ skill và công cụ CLI chính thức đang hoạt động trực tiếp trên đĩa trong `01-skills-and-governance/skills-official/`.
 
 ---
 
@@ -46,12 +46,13 @@ Tài liệu kiểm kê nguyên bản các skill và công cụ đã được clo
 
 ---
 
-## 2. Danh sách Skill thiết kế chống AI Slop đang chờ URL xác nhận
+## 2. Bộ quy chuẩn thiết kế thị giác & chống AI Slop: `visual-standards`
 
-Theo quy tắc không tự đoán URL GitHub ở Giai đoạn 1, 3 bộ skill sau được giữ trạng thái chờ người dùng cung cấp đường dẫn chính xác trước khi clone:
+- **Local Path:** `01-skills-and-governance/skills-official/visual-standards/`
+- **Trạng thái:** `ACTIVE` (được Git theo dõi trực tiếp, thực thi bắt buộc cho vai trò `Art Director` và cổng `validate_production_qa`).
 
-| Tên Skill | Vai trò sử dụng | Trạng thái | Đường dẫn dự kiến sau khi clone |
-| --- | --- | --- | --- |
-| `Taste Skill` | Art Director (`03-art-director.md`) | `PENDING_EXACT_URL` | `01-skills-and-governance/skills-official/taste-skill/` |
-| `Hallmark` | Art Director (`03-art-director.md`) | `PENDING_EXACT_URL` | `01-skills-and-governance/skills-official/hallmark/` |
-| `unslop` | Art Director (`03-art-director.md`) | `PENDING_EXACT_URL` | `01-skills-and-governance/skills-official/unslop/` |
+| # | Tên quy chuẩn | Vai trò sử dụng | Trạng thái | Đường dẫn thực tế trên đĩa | Nội dung kiểm soát cốt lõi |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `Taste Layout` | Art Director (`03-art-director.md`) | `ACTIVE` | `01-skills-and-governance/skills-official/visual-standards/01-taste-layout.md` | Chủ thể/footage thật chiếm `>= 75%` khung hình (zoom `1.24x` dịch tâm bỏ `6%` mép trên); overlay số liệu `<= 22%` chiều cao; bắt buộc có Composition ảnh bìa chuyên biệt (cấm copy frame có phụ đề/số cảnh) |
+| 2 | `Hallmark Brand` | Art Director (`03-art-director.md`) | `ACTIVE` | `01-skills-and-governance/skills-official/visual-standards/02-hallmark-brand.md` | Hệ màu bán trong suốt/phẳng có chủ đích (`rgba(10,14,20,0.72)` + `blur(6px)`), font `.ttf` tiếng Việt cục bộ, nhịp cắt `3–4s/cảnh` (10–12 cảnh cho `9:16`), vùng an toàn Reels (`top >= 175px`, `bottom >= 340px`, `right >= 140px`) |
+| 3 | `Unslop QA` | Art Director (`03-art-director.md`) | `ACTIVE` | `01-skills-and-governance/skills-official/visual-standards/03-unslop-qa.md` | Cấm hộp đen lớn che màn hình; cấm thanh đếm cảnh `01/06` cố định; cấm hộp phụ đề lệch trái (bắt buộc căn giữa không hộp nền, `58px`, viền đen `3px` + bóng đổ, 5–7 từ/nhịp); cấm lộ `channel_id`, `visual_cue`, mã hex, tiếng Anh kỹ thuật |

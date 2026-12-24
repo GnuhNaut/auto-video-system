@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
@@ -39,6 +39,10 @@ class ScriptScene(BaseModel):
     text: str = Field(..., min_length=1)
     visual_cue: str = Field(..., min_length=1)
     on_screen_text: str | None = Field(default=None, description="Matches [ON SCREEN: ...] cue from yt-script.")
+    display_data: dict[str, Any] | None = Field(
+        default=None,
+        description="Structured display payload consumed by channel broadcast templates (never visual_cue).",
+    )
     sfx_tag: str | None = Field(default=None)
     estimated_sec: float = Field(..., gt=0.0)
 
@@ -52,6 +56,12 @@ class ScriptDocument(BaseModel):
     channel_id: str = Field(..., min_length=1)
     title: str = Field(default="", description="Video title paired with thumbnail_text for title.py linting.")
     thumbnail_text: str = Field(default="", description="Thumbnail overlay text (<= 3 words recommended).")
+    caption_body: str = Field(default="", description="Natural 2-3 line Reels/social caption without internal channel_id.")
+    pinned_comment: str = Field(default="", description="Natural audience discussion question for pinned comment.")
+    cover_data: dict[str, Any] | None = Field(
+        default=None,
+        description="Optional metadata for dedicated cover composition (league, matchup, subhead, source_scene_id, frame_offset_sec).",
+    )
     aspect_ratio: Literal["16:9", "9:16"]
     language: str = Field(..., min_length=2, max_length=16)
     hook_formula_id: str = Field(..., min_length=1, description="Formula ID from youtube-agent-skill hooks.json.")

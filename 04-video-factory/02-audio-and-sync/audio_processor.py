@@ -78,7 +78,8 @@ def process_voice_audio(
             "silenceremove=start_periods=1:start_threshold=-45dB,"
             "areverse,"
             "silenceremove=start_periods=1:start_threshold=-45dB,"
-            "areverse"
+            "areverse,"
+            "apad=pad_dur=0.25"
         )
 
     # Pass 1: measure loudness stats after any silence trimming

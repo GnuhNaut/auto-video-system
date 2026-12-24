@@ -28,6 +28,7 @@ from models import (  # noqa: E402
     TimelineSceneTrack,
     TimelineSfxEvent,
     TimelineSubtitleTrack,
+    WordTiming,
 )
 
 
@@ -52,11 +53,56 @@ def _resolve_sfx_tag(sfx_tag: str, project_root: Path = PROJECT_ROOT) -> str:
     return sfx_tag
 
 
+def _group_words_for_subtitles(
+    words: list[WordTiming],
+    *,
+    max_words: int = 6,
+) -> list[list[WordTiming]]:
+    """Group aligned words into balanced 5-7 word subtitle beats (never ragged 2-3 word fragments)."""
+    if not words:
+        return []
+    limit = max(5, min(7, max_words))
+    chunks: list[list[WordTiming]] = []
+    cur: list[WordTiming] = []
+
+    for idx, w in enumerate(words):
+        cur.append(w)
+        ends_sentence = bool(re.search(r"[.?!;:]$", w.word))
+        ends_clause = w.word.endswith(",")
+        next_w = words[idx + 1] if idx + 1 < len(words) else None
+        remaining = len(words) - 1 - idx
+
+        if ends_sentence and len(cur) >= 4:
+            chunks.append(cur)
+            cur = []
+        elif ends_clause and len(cur) >= 5:
+            chunks.append(cur)
+            cur = []
+        elif len(cur) >= 7:
+            chunks.append(cur)
+            cur = []
+        elif len(cur) >= limit:
+            if next_w and re.search(r"[.?!;:,]$", next_w.word):
+                continue
+            if remaining >= 4:
+                chunks.append(cur)
+                cur = []
+
+    if cur:
+        chunks.append(cur)
+
+    if len(chunks) >= 2 and len(chunks[-1]) <= 3 and len(chunks[-2]) + len(chunks[-1]) <= 8:
+        chunks[-2].extend(chunks[-1])
+        chunks.pop()
+
+    return chunks
+
+
 def build_timeline(
     episode_dir: Path,
     *,
     fps: int = 30,
-    words_per_subtitle: int = 5,
+    words_per_subtitle: int = 6,
     project_root: Path = PROJECT_ROOT,
 ) -> TimelineDocument:
     """Build and validate timeline.json from Stage 1-3 episode artifacts."""
@@ -76,10 +122,11 @@ def build_timeline(
     audio_path = str(voice_clean.resolve() if voice_clean.is_file() else voice_clean)
     bgm_path = _find_default_bgm(project_root)
 
-    # Partition alignment words across scenes by relative scene word count
+    # Partition alignment words across scenes (exact word boundary when script-mapped)
     total_words = len(alignment.words)
     scene_word_counts = [max(1, len(re.findall(r"\S+", s.text))) for s in script.scenes]
     sum_scene_words = sum(scene_word_counts)
+    exact_mapping = sum_scene_words == total_words
 
     scene_tracks: list[TimelineSceneTrack] = []
     sfx_events: list[TimelineSfxEvent] = []
@@ -93,10 +140,17 @@ def build_timeline(
         if idx == num_scenes - 1:
             end_frame = total_frames
         else:
-            share = max(1, round((scene_word_counts[idx] / sum_scene_words) * total_words))
+            share = (
+                scene_word_counts[idx]
+                if exact_mapping
+                else max(1, round((scene_word_counts[idx] / sum_scene_words) * total_words))
+            )
             next_word_idx = min(total_words - 1, cursor_word + share - 1)
             end_sec = alignment.words[next_word_idx].end
-            end_frame = min(total_frames - (num_scenes - 1 - idx), max(cursor_frame + 1, int(round(end_sec * fps))))
+            end_frame = min(
+                total_frames - (num_scenes - 1 - idx),
+                max(cursor_frame + 1, int(round(end_sec * fps))),
+            )
             cursor_word = min(total_words - 1, next_word_idx + 1)
 
         duration_frames = max(1, end_frame - cursor_frame)
@@ -122,20 +176,20 @@ def build_timeline(
             )
         cursor_frame = end_frame
 
-    # Build word-synced subtitle track
+    # Build word-synced subtitle track (5-7 words/beat) and lock final subtitle end_frame to total_frames
     subtitles: list[TimelineSubtitleTrack] = []
-    words = alignment.words
-    for i in range(0, len(words), words_per_subtitle):
-        chunk = words[i : i + words_per_subtitle]
-        if not chunk:
-            continue
+    grouped_chunks = _group_words_for_subtitles(alignment.words, max_words=words_per_subtitle)
+    for c_idx, chunk in enumerate(grouped_chunks):
         sf = max(0, int(round(chunk[0].start * fps)))
-        ef = min(total_frames, max(sf + 1, int(round(chunk[-1].end * fps))))
+        if c_idx == len(grouped_chunks) - 1:
+            ef = total_frames
+        else:
+            ef = min(total_frames, max(sf + 1, int(round(chunk[-1].end * fps))))
         subtitles.append(
             TimelineSubtitleTrack(
                 text=" ".join(w.word for w in chunk),
                 start_frame=sf,
-                end_frame=ef,
+                end_frame=max(sf + 1, ef),
             )
         )
 

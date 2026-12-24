@@ -31,10 +31,12 @@ _runtime/agent-profiles/*
 _runtime/agent-profiles/**
 !_runtime/agent-profiles/.gitkeep
 
-# Official skills (chặn các repo clone để tránh embedded git repo, giữ README.md và SKILL_INVENTORY.md)
+# Official skills (chặn các repo clone để tránh embedded git repo, giữ README.md, SKILL_INVENTORY.md và visual-standards/)
 01-skills-and-governance/skills-official/*/
 !01-skills-and-governance/skills-official/README.md
 !01-skills-and-governance/skills-official/SKILL_INVENTORY.md
+!01-skills-and-governance/skills-official/visual-standards/
+!01-skills-and-governance/skills-official/visual-standards/**
 
 # Environment & secrets
 .env

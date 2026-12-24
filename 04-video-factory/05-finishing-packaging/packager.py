@@ -238,7 +238,12 @@ def _run_official_chapters(srt_path: Path) -> list[dict[str, Any]]:
 
 
 def _extract_thumbnail(episode_dir: Path, final_mp4: Path, thumb_png: Path) -> Path:
-    """Use qa_01_hook_3s.png / qa_00_start.png if present, else grab a representative frame via FFmpeg."""
+    """Prefer dedicated cover `assets/cover_final.png`, then QA frames, else grab frame via FFmpeg."""
+    cover_final = episode_dir / "assets" / "cover_final.png"
+    if cover_final.is_file() and cover_final.stat().st_size > 1024:
+        shutil.copy2(cover_final, thumb_png)
+        return thumb_png
+
     qa_dir = episode_dir / "qa_frames"
     for candidate_name in ("qa_01_hook_3s.png", "qa_00_start.png"):
         cand = qa_dir / candidate_name
@@ -260,6 +265,49 @@ def _extract_thumbnail(episode_dir: Path, final_mp4: Path, thumb_png: Path) -> P
     if proc.returncode != 0:
         raise RuntimeError(f"Thumbnail extraction failed: {(proc.stderr or proc.stdout).strip()[:300]}")
     return thumb_png
+
+
+def _build_facebook_post_text(
+    script: ScriptDocument,
+    seo_tpl: dict[str, Any],
+    *,
+    pinned_comment: str,
+    mp4_name: str,
+    png_name: str,
+) -> str:
+    """Build ready-to-paste `facebook_post.txt` with zero internal channel_id or bulleted card dumps."""
+    niche_tags = [str(t).strip() for t in (seo_tpl.get("hashtags", {}).get("always_include") or []) if str(t).strip()][:4]
+    if not niche_tags:
+        niche_tags = [t for t in _build_hashtags(script, seo_tpl) if t.lower() != "#shorts"][:4]
+
+    raw_caption = (script.caption_body or "").strip()
+    if not raw_caption:
+        hook_line = script.scenes[0].text.strip()
+        close_line = script.scenes[-1].text.strip() if len(script.scenes) > 1 else ""
+        raw_caption = f"{hook_line}\n{close_line}".strip()
+
+    # Scrub any accidental internal channel_id mention
+    display_name = str(seo_tpl.get("channel_display_name") or "").strip()
+    if script.channel_id and script.channel_id in raw_caption:
+        raw_caption = raw_caption.replace(script.channel_id, display_name or "kênh").strip()
+
+    # Append the 4 niche hashtags if not already included in caption_body
+    has_hashtags = bool(re.search(r"(?:^|\s)#[a-zA-Z0-9_]+", raw_caption))
+    caption_block = raw_caption if has_hashtags else f"{raw_caption}\n\n{' '.join(niche_tags)}"
+
+    clean_pinned = pinned_comment.strip()
+    if script.channel_id and script.channel_id in clean_pinned:
+        clean_pinned = clean_pinned.replace(script.channel_id, display_name or "kênh")
+
+    return (
+        "=== CAPTION REELS ===\n"
+        f"{caption_block.strip()}\n\n"
+        "=== BÌNH LUẬN GHIM ===\n"
+        f"{clean_pinned}\n\n"
+        "=== TỆP ĐĂNG TẢI ===\n"
+        f"Video: {mp4_name}\n"
+        f"Ảnh bìa: {png_name}\n"
+    )
 
 
 def _build_hashtags(script: ScriptDocument, seo_tpl: dict[str, Any]) -> list[str]:
@@ -322,7 +370,17 @@ def run_finishing_stage(
     final_srt = out_dir / f"{slug}.srt"
 
     bgm_path = Path(timeline.bgm_path) if timeline.bgm_path else None
-    sfx_dicts = [ev.model_dump() for ev in timeline.sfx_events]
+    if bgm_path is None or not bgm_path.is_file():
+        default_bgm = project_root / "_runtime" / "media-library" / "bgm" / "ambient_pad.wav"
+        fallback_bgm = Path(r"E:\Workspace\fairuse\data\bgm\ambient_pad.wav")
+        if not default_bgm.is_file() and fallback_bgm.is_file():
+            default_bgm.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(fallback_bgm, default_bgm)
+        if default_bgm.is_file():
+            bgm_path = default_bgm
+
+    sfx_enabled = bool(voice_cfg.get("enable_sfx", True))
+    sfx_dicts = [ev.model_dump() for ev in timeline.sfx_events] if sfx_enabled else []
     codec_used = mux_final_video(
         raw_video,
         voice_clean,
@@ -347,21 +405,27 @@ def run_finishing_stage(
         chapters = _run_official_chapters(final_srt)
 
     hashtags = _build_hashtags(script, seo_tpl)
-    takeaways = "\n".join(
-        f"- {s.on_screen_text or s.visual_cue}" for s in script.scenes[:4]
-    )
+    takeaway_lines: list[str] = []
+    for s in script.scenes[:4]:
+        label = (s.on_screen_text or "").strip()
+        if not label and not s.visual_cue.strip().lower().startswith(("footage:", "comfyui:")):
+            label = s.visual_cue.strip()
+        if label:
+            takeaway_lines.append(f"- {label}")
+    takeaways = "\n".join(takeaway_lines)
     chapters_block = ""
     if chapters:
         chapters_block = "Chapters:\n" + "\n".join(f"{c['label']} {c['draft_title']}" for c in chapters)
 
+    channel_label = str(seo_tpl.get("channel_display_name") or "").strip() or script.channel_id
     sections_tpl = seo_tpl.get("description_template", {}).get("sections", [])
     rendered_sections: list[str] = []
     replacements = {
         "{episode_hook_summary}": script.scenes[0].text.strip(),
         "{key_takeaways_bullets}": takeaways,
-        "{channel_specific_cta}": f"Theo dõi {script.channel_id} để nhận phân tích thực chiến mỗi tuần."
+        "{channel_specific_cta}": f"Theo dõi {channel_label} để nhận phân tích chiến thuật thực chiến mỗi tuần."
         if script.language.startswith("vi")
-        else f"Follow {script.channel_id} for weekly tactical breakdowns.",
+        else f"Follow {channel_label} for weekly tactical breakdowns.",
         "{hashtags}": " ".join(hashtags),
     }
     for sec in sections_tpl:
@@ -373,11 +437,27 @@ def run_finishing_stage(
         rendered_sections.insert(2 if len(rendered_sections) >= 2 else len(rendered_sections), chapters_block)
     description = "\n".join(rendered_sections).strip()
 
-    pinned_comment = (
-        f"Bạn thấy điểm nào đáng áp dụng nhất trong '{script.title}'?"
-        if script.language.startswith("vi")
-        else f"Which takeaway from '{script.title}' are you testing first?"
+    tpl_pinned = str(seo_tpl.get("pinned_comment_template") or "").strip()
+    if script.pinned_comment and script.pinned_comment.strip():
+        pinned_comment = script.pinned_comment.strip()
+    elif tpl_pinned and "{" not in tpl_pinned:
+        pinned_comment = tpl_pinned
+    else:
+        pinned_comment = (
+            f"Bạn dự đoán cục diện trận '{script.title}' sẽ diễn ra thế nào? Bình luận góc nhìn của bạn bên dưới."
+            if script.language.startswith("vi")
+            else f"What is your take on '{script.title}'? Drop your prediction below."
+        )
+
+    fb_post_path = out_dir / "facebook_post.txt"
+    fb_post_text = _build_facebook_post_text(
+        script,
+        seo_tpl,
+        pinned_comment=pinned_comment,
+        mp4_name=final_mp4.name,
+        png_name=thumb_png.name,
     )
+    fb_post_path.write_text(fb_post_text, encoding="utf-8")
 
     metadata = {
         "schema_version": "1.0",
@@ -396,6 +476,7 @@ def run_finishing_stage(
             "video": str(final_mp4),
             "thumbnail": str(thumb_png),
             "subtitles": str(final_srt) if final_srt.is_file() else None,
+            "facebook_post": str(fb_post_path),
         },
         "encoder_used": codec_used,
         "metadata_stripped": True,
@@ -449,6 +530,7 @@ def run_finishing_stage(
         "video_mp4": str(final_mp4),
         "thumbnail_png": str(thumb_png),
         "srt_path": str(final_srt) if final_srt.is_file() else None,
+        "facebook_post_txt": str(fb_post_path),
         "metadata_json": str(metadata_path),
         "audit_log_json": str(audit_log_path),
         "encoder_used": codec_used,

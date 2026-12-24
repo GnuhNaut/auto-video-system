@@ -12,6 +12,12 @@ export type TimelineSubtitleTrack = {
   end_frame: number;
 };
 
+export type WordTimingEntry = {
+  word: string;
+  start: number;
+  end: number;
+};
+
 export type TimelineSfxEvent = {
   sfx_tag: string;
   start_frame: number;
@@ -54,6 +60,8 @@ export type SceneCardMeta = {
   headline: string;
   body_hint: string;
   media_src?: string;
+  clip_seconds?: number;
+  display_data?: Record<string, unknown> | null;
 };
 
 export type FontFaceEntry = {
@@ -61,9 +69,20 @@ export type FontFaceEntry = {
   url: string;
 };
 
+export type CoverData = {
+  league?: string;
+  matchup: string;
+  headline?: string;
+  subhead?: string;
+};
+
 export type AutoVideoProps = {
   timeline: TimelineData;
   brandDna: BrandDnaData;
   sceneCards: Record<string, SceneCardMeta>;
   fontUrls?: FontFaceEntry[];
+  alignmentWords?: WordTimingEntry[];
+  thumbnailText?: string;
+  coverImageSrc?: string;
+  coverData?: CoverData;
 };

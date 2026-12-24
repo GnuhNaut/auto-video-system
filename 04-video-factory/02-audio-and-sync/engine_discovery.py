@@ -40,7 +40,10 @@ def read_dotenv(root: Path = PROJECT_ROOT) -> dict[str, str]:
         if not line or line.startswith("#") or "=" not in line:
             continue
         k, v = line.split("=", 1)
-        values[k.strip()] = v.strip().strip('"').strip("'")
+        val = v.strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'") and val.count(val[0]) == 2:
+            val = val[1:-1]
+        values[k.strip()] = val
     return values
 
 
