@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Stage 4a: Timeline Builder — merges script, alignment, assets_manifest, and brand-dna into timeline.json."""
+"""Stage 4a: Timeline Builder — Exact Token-Cursor Scene Sync & Punctuation-First Subtitles.
+
+Merges `script.json`, `alignment.json`, `assets_manifest.json`, `audio-profile.json`, and
+`brand-dna.json` into validated `timeline.json` with 0.00s audio-visual drift.
+"""
 
 from __future__ import annotations
 
 import argparse
 import json
 import math
-import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -14,13 +17,16 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 PROJECT_ROOT = HERE.parent.parent
 SCHEMAS_DIR = PROJECT_ROOT / "01-skills-and-governance" / "schemas"
+AUDIO_DIR = PROJECT_ROOT / "04-video-factory" / "02-audio-and-sync"
 ASSET_DIR = PROJECT_ROOT / "04-video-factory" / "03-asset-factory"
 
-for p in (str(SCHEMAS_DIR), str(ASSET_DIR)):
+for p in (str(SCHEMAS_DIR), str(AUDIO_DIR), str(ASSET_DIR)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
+from aligner import chunk_words_punctuation_first, tokenize_script_text  # noqa: E402
 from asset_factory import load_brand_dna  # noqa: E402
+from audio_processor import ensure_sports_pulse_bgm, load_audio_profile  # noqa: E402
 from models import (  # noqa: E402
     AlignmentDocument,
     ScriptDocument,
@@ -28,14 +34,23 @@ from models import (  # noqa: E402
     TimelineSceneTrack,
     TimelineSfxEvent,
     TimelineSubtitleTrack,
-    WordTiming,
 )
 
 
-def _find_default_bgm(project_root: Path = PROJECT_ROOT) -> str | None:
+def _resolve_channel_bgm(channel_id: str, project_root: Path = PROJECT_ROOT) -> str | None:
+    profile = load_audio_profile(channel_id, project_root=project_root)
+    bgm_mode = str(profile.get("bgm_mode") or "ambient").strip().lower()
+    if bgm_mode == "sports_pulse":
+        return str(ensure_sports_pulse_bgm(project_root).resolve())
+
     bgm_dir = project_root / "_runtime" / "media-library" / "bgm"
     if not bgm_dir.is_dir():
         return None
+    # Prefer ambient tracks for non-sports channels
+    for ext in ("*.wav", "*.mp3", "*.m4a", "*.ogg"):
+        found = [p for p in sorted(bgm_dir.glob(ext)) if "sports_pulse" not in p.name.lower()]
+        if found:
+            return str(found[0].resolve())
     for ext in ("*.mp3", "*.wav", "*.m4a", "*.ogg"):
         found = sorted(bgm_dir.glob(ext))
         if found:
@@ -53,49 +68,50 @@ def _resolve_sfx_tag(sfx_tag: str, project_root: Path = PROJECT_ROOT) -> str:
     return sfx_tag
 
 
-def _group_words_for_subtitles(
-    words: list[WordTiming],
-    *,
-    max_words: int = 6,
-) -> list[list[WordTiming]]:
-    """Group aligned words into balanced 5-7 word subtitle beats (never ragged 2-3 word fragments)."""
-    if not words:
-        return []
-    limit = max(5, min(7, max_words))
-    chunks: list[list[WordTiming]] = []
-    cur: list[WordTiming] = []
+def compute_exact_scene_spans(
+    script: ScriptDocument,
+    alignment: AlignmentDocument,
+) -> list[dict[str, Any]]:
+    """Exact Token-Cursor Scene Sync: map each scene's tokenized text directly onto `alignment.words`."""
+    total_words = len(alignment.words)
+    scene_token_counts = [max(1, len(tokenize_script_text(s.text))) for s in script.scenes]
+    exact_match = sum(scene_token_counts) == total_words
 
-    for idx, w in enumerate(words):
-        cur.append(w)
-        ends_sentence = bool(re.search(r"[.?!;:]$", w.word))
-        ends_clause = w.word.endswith(",")
-        next_w = words[idx + 1] if idx + 1 < len(words) else None
-        remaining = len(words) - 1 - idx
+    spans: list[dict[str, Any]] = []
+    cursor = 0
+    for idx, scene in enumerate(script.scenes):
+        count = (
+            scene_token_counts[idx]
+            if exact_match
+            else max(1, round((scene_token_counts[idx] / max(1, sum(scene_token_counts))) * total_words))
+        )
+        if idx == len(script.scenes) - 1:
+            end_idx = total_words
+        else:
+            end_idx = min(total_words, cursor + count)
+        word_slice = alignment.words[cursor:end_idx] or [alignment.words[min(cursor, total_words - 1)]]
+        first_start = float(word_slice[0].start)
+        last_end = float(word_slice[-1].end)
+        spans.append(
+            {
+                "scene_id": scene.id,
+                "word_start_idx": cursor,
+                "word_end_idx": end_idx,
+                "first_word_start": first_start,
+                "last_word_end": last_end,
+                "exact_token_match": exact_match,
+            }
+        )
+        cursor = min(total_words - 1, end_idx)
 
-        if ends_sentence and len(cur) >= 4:
-            chunks.append(cur)
-            cur = []
-        elif ends_clause and len(cur) >= 5:
-            chunks.append(cur)
-            cur = []
-        elif len(cur) >= 7:
-            chunks.append(cur)
-            cur = []
-        elif len(cur) >= limit:
-            if next_w and re.search(r"[.?!;:,]$", next_w.word):
-                continue
-            if remaining >= 4:
-                chunks.append(cur)
-                cur = []
-
-    if cur:
-        chunks.append(cur)
-
-    if len(chunks) >= 2 and len(chunks[-1]) <= 3 and len(chunks[-2]) + len(chunks[-1]) <= 8:
-        chunks[-2].extend(chunks[-1])
-        chunks.pop()
-
-    return chunks
+    # Assign contiguous playback boundaries so scene idx starts on its exact first_word_start (0.00s drift)
+    for idx, sp in enumerate(spans):
+        sp["start_sec"] = 0.0 if idx == 0 else sp["first_word_start"]
+        if idx == len(spans) - 1:
+            sp["end_sec"] = float(alignment.duration_sec)
+        else:
+            sp["end_sec"] = max(sp["last_word_end"], spans[idx + 1]["first_word_start"])
+    return spans
 
 
 def build_timeline(
@@ -105,14 +121,15 @@ def build_timeline(
     words_per_subtitle: int = 6,
     project_root: Path = PROJECT_ROOT,
 ) -> TimelineDocument:
-    """Build and validate timeline.json from Stage 1-3 episode artifacts."""
+    """Build and validate timeline.json from Stage 1-3 episode artifacts with exact token-cursor sync."""
     script = ScriptDocument.model_validate(
         json.loads((episode_dir / "script.json").read_text(encoding="utf-8"))
     )
     alignment = AlignmentDocument.model_validate(
         json.loads((episode_dir / "alignment.json").read_text(encoding="utf-8"))
     )
-    manifest = json.loads((episode_dir / "assets_manifest.json").read_text(encoding="utf-8"))
+    manifest_path = episode_dir / "assets_manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {"scenes": {}}
     _ = load_brand_dna(script.channel_id, project_root=project_root)
 
     width, height = (1080, 1920) if script.aspect_ratio == "9:16" else (1920, 1080)
@@ -120,47 +137,33 @@ def build_timeline(
 
     voice_clean = episode_dir / "assets" / "voice_clean.wav"
     audio_path = str(voice_clean.resolve() if voice_clean.is_file() else voice_clean)
-    bgm_path = _find_default_bgm(project_root)
+    bgm_path = _resolve_channel_bgm(script.channel_id, project_root)
 
-    # Partition alignment words across scenes (exact word boundary when script-mapped)
-    total_words = len(alignment.words)
-    scene_word_counts = [max(1, len(re.findall(r"\S+", s.text))) for s in script.scenes]
-    sum_scene_words = sum(scene_word_counts)
-    exact_mapping = sum_scene_words == total_words
-
+    exact_spans = compute_exact_scene_spans(script, alignment)
     scene_tracks: list[TimelineSceneTrack] = []
     sfx_events: list[TimelineSfxEvent] = []
     manifest_scenes: dict[str, Any] = manifest.get("scenes", {})
 
-    cursor_word = 0
-    cursor_frame = 0
     num_scenes = len(script.scenes)
+    # Compute exact start_frame per scene from exact token-cursor spans (zero overlap, zero gap)
+    start_frames: list[int] = [0]
+    for idx in range(1, num_scenes):
+        sf = int(round(exact_spans[idx]["start_sec"] * fps))
+        # Ensure monotonic progression leaving at least 1 frame per scene
+        sf = max(start_frames[-1] + 1, min(total_frames - (num_scenes - idx), sf))
+        start_frames.append(sf)
 
     for idx, scene in enumerate(script.scenes):
-        if idx == num_scenes - 1:
-            end_frame = total_frames
-        else:
-            share = (
-                scene_word_counts[idx]
-                if exact_mapping
-                else max(1, round((scene_word_counts[idx] / sum_scene_words) * total_words))
-            )
-            next_word_idx = min(total_words - 1, cursor_word + share - 1)
-            end_sec = alignment.words[next_word_idx].end
-            end_frame = min(
-                total_frames - (num_scenes - 1 - idx),
-                max(cursor_frame + 1, int(round(end_sec * fps))),
-            )
-            cursor_word = min(total_words - 1, next_word_idx + 1)
-
-        duration_frames = max(1, end_frame - cursor_frame)
+        sf = start_frames[idx]
+        ef = total_frames if idx == num_scenes - 1 else start_frames[idx + 1]
+        duration_frames = max(1, ef - sf)
         asset_entry = manifest_scenes.get(scene.id, {})
         asset_path = str(asset_entry.get("asset_path") or (episode_dir / "assets" / f"{scene.id}_card.json"))
 
         scene_tracks.append(
             TimelineSceneTrack(
                 scene_id=scene.id,
-                start_frame=cursor_frame,
+                start_frame=sf,
                 duration_frames=duration_frames,
                 asset_path=asset_path,
                 transition="cut",
@@ -170,15 +173,18 @@ def build_timeline(
             sfx_events.append(
                 TimelineSfxEvent(
                     sfx_tag=_resolve_sfx_tag(scene.sfx_tag, project_root),
-                    start_frame=cursor_frame,
+                    start_frame=sf,
                     volume_db=-6.0,
                 )
             )
-        cursor_frame = end_frame
 
-    # Build word-synced subtitle track (5-7 words/beat) and lock final subtitle end_frame to total_frames
+    # Punctuation-first subtitle track (4-6 words/beat, 0 merged sentences, tail locked to total_frames)
     subtitles: list[TimelineSubtitleTrack] = []
-    grouped_chunks = _group_words_for_subtitles(alignment.words, max_words=words_per_subtitle)
+    grouped_chunks = chunk_words_punctuation_first(
+        alignment.words,
+        min_words=4,
+        max_words=max(4, min(6, words_per_subtitle)),
+    )
     for c_idx, chunk in enumerate(grouped_chunks):
         sf = max(0, int(round(chunk[0].start * fps)))
         if c_idx == len(grouped_chunks) - 1:

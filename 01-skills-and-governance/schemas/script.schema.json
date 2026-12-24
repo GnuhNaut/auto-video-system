@@ -18,6 +18,22 @@
           "title": "Visual Cue",
           "type": "string"
         },
+        "visual_mode": {
+          "default": "action",
+          "description": "Layout mode: 'action' (full-bleed unobstructed footage) or 'center_data' (golden-zone motion graphic).",
+          "enum": [
+            "action",
+            "center_data"
+          ],
+          "title": "Visual Mode",
+          "type": "string"
+        },
+        "is_verdict": {
+          "default": false,
+          "description": "Marks the score/verdict scene so audio synthesis can insert a crisp dramatic pause beforehand.",
+          "title": "Is Verdict",
+          "type": "boolean"
+        },
         "on_screen_text": {
           "anyOf": [
             {
@@ -94,7 +110,7 @@
     },
     "thumbnail_text": {
       "default": "",
-      "description": "Thumbnail overlay text (<= 3 words recommended).",
+      "description": "Thumbnail overlay text (<= 4 words recommended).",
       "title": "Thumbnail Text",
       "type": "string"
     },
@@ -121,8 +137,14 @@
         }
       ],
       "default": null,
-      "description": "Optional metadata for dedicated cover composition (league, matchup, subhead, source_scene_id, frame_offset_sec).",
+      "description": "Dedicated cover metadata (league, home_team, away_team, home_badge, away_badge, home_color, away_color, headline_top, headline_accent, subhead).",
       "title": "Cover Data"
+    },
+    "dossier_path": {
+      "default": "",
+      "description": "Path to 5-layer topic_dossier.json backing verified episode claims.",
+      "title": "Dossier Path",
+      "type": "string"
     },
     "aspect_ratio": {
       "enum": [

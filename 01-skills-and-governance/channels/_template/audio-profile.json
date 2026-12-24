@@ -1,0 +1,9 @@
+{
+  "speech_rate": 1.0,
+  "trim_leading_silence_only": true,
+  "tail_pad_sec": 0.35,
+  "verdict_pause_sec": 0.0,
+  "bgm_mode": "ambient",
+  "bgm_base_db": -22.0,
+  "enable_sfx": true
+}

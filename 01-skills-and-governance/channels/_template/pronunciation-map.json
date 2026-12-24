@@ -1,0 +1,7 @@
+{
+  "schema_version": "1.0",
+  "channel_id": "ch_template_001",
+  "description": "Per-channel TTS pronunciation dictionary (applied strictly before TTS synthesis; never alters script.json or subtitles).",
+  "replacements": {},
+  "enable_smart_vi_rules": false
+}

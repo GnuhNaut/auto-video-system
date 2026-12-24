@@ -1,0 +1,9 @@
+{
+  "speech_rate": 1.07,
+  "trim_leading_silence_only": true,
+  "tail_pad_sec": 0.35,
+  "verdict_pause_sec": 0.14,
+  "bgm_mode": "sports_pulse",
+  "bgm_base_db": -20.0,
+  "enable_sfx": false
+}

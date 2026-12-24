@@ -1,9 +1,12 @@
-"""Word-level alignment (WhisperX / faster-whisper / cli / mock) + exact-script mapping + SRT export + deadair.py."""
+"""Word-level alignment (WhisperX / faster-whisper / cli / mock) + exact-script mapping +
+punctuation-first subtitle chunking + audio tail integrity verification + deadair.py integration.
+"""
 
 from __future__ import annotations
 
 import difflib
 import json
+import math
 import os
 import re
 import shlex
@@ -12,6 +15,8 @@ import sys
 import wave
 from pathlib import Path
 from typing import Any
+
+import numpy as np
 
 HERE = Path(__file__).resolve().parent
 PROJECT_ROOT = HERE.parent.parent
@@ -33,6 +38,15 @@ for p in (str(HERE), str(SCHEMAS_DIR)):
 from engine_discovery import get_env  # noqa: E402
 from models import AlignmentDocument, WordTiming  # noqa: E402
 
+# Hard sentence break (protects decimal numbers like 2.75 and scorelines like 4-0)
+HARD_SENTENCE_END_RE = re.compile(r"(?:\.(?!\d)|[?!;])$")
+CLAUSE_COMMA_END_RE = re.compile(r"[,:]$")
+
+
+def tokenize_script_text(text: str) -> list[str]:
+    """Canonical script tokenizer shared by aligner.py and timeline_builder.py for 0.00s drift sync."""
+    return re.findall(r"\S+", text.strip())
+
 
 def _wav_duration_sec(wav_path: Path) -> float:
     with wave.open(str(wav_path), "rb") as wf:
@@ -41,8 +55,71 @@ def _wav_duration_sec(wav_path: Path) -> float:
         return max(0.1, frames / float(rate))
 
 
+def measure_window_rms_dbfs(wav_path: Path, start_sec: float, end_sec: float) -> float:
+    """Measure RMS energy in dBFS over `[start_sec, end_sec]` of a 16-bit PCM WAV file."""
+    with wave.open(str(wav_path), "rb") as wf:
+        sr = wf.getframerate()
+        nch = wf.getnchannels()
+        nframes = wf.getnframes()
+        s_idx = max(0, min(nframes - 1, int(round(start_sec * sr))))
+        e_idx = max(s_idx + 1, min(nframes, int(round(end_sec * sr))))
+        wf.setpos(s_idx)
+        raw = wf.readframes(e_idx - s_idx)
+
+    if not raw:
+        return -120.0
+    samples = np.frombuffer(raw, dtype="<i2").astype(np.float64)
+    if nch > 1 and len(samples) >= nch:
+        samples = samples.reshape(-1, nch).mean(axis=1)
+    rms = float(np.sqrt(np.mean((samples / 32768.0) ** 2))) if len(samples) > 0 else 0.0
+    if rms <= 1e-9:
+        return -120.0
+    return round(20.0 * math.log10(rms), 2)
+
+
+def check_audio_tail_integrity(
+    wav_path: Path,
+    alignment: AlignmentDocument,
+    *,
+    min_tail_margin: float = 0.20,
+    tail_pad_sec: float = 0.35,
+    rms_window_sec: float = 0.40,
+    min_rms_dbfs: float = -45.0,
+) -> dict[str, Any]:
+    """Verify audio duration >= last_word.end + 0.20s and pre-pad tail RMS > -45 dBFS."""
+    actual_dur = round(_wav_duration_sec(wav_path), 3)
+    last_word_end = round(float(alignment.words[-1].end), 3) if alignment.words else 0.0
+    margin = round(actual_dur - last_word_end, 3)
+
+    # Measure RMS in the 0.40s window right before the padded silence region
+    pad_start = max(0.05, actual_dur - max(0.0, tail_pad_sec))
+    win_end = min(pad_start, max(last_word_end, pad_start))
+    win_start = max(0.0, win_end - rms_window_sec)
+    tail_rms_dbfs = measure_window_rms_dbfs(wav_path, win_start, win_end)
+
+    issues: list[str] = []
+    if margin < min_tail_margin:
+        issues.append(
+            f"Audio tail margin too tight: actual_dur={actual_dur}s vs last_word_end={last_word_end}s "
+            f"(margin={margin}s < {min_tail_margin}s)."
+        )
+    if tail_rms_dbfs <= min_rms_dbfs:
+        issues.append(
+            f"Pre-pad tail RMS too quiet ({tail_rms_dbfs} dBFS <= {min_rms_dbfs} dBFS over "
+            f"[{win_start:.2f}s, {win_end:.2f}s]): final syllable may be clipped."
+        )
+
+    return {
+        "passed": len(issues) == 0,
+        "actual_audio_duration": actual_dur,
+        "last_word_end": last_word_end,
+        "tail_margin_sec": margin,
+        "pre_pad_rms_dbfs": tail_rms_dbfs,
+        "issues": issues,
+    }
+
+
 def _normalize_align_token(token: str) -> str:
-    """Strip punctuation and lowercase for difflib anchor alignment."""
     cleaned = re.sub(r"[^\w]+", "", token.lower(), flags=re.UNICODE)
     return cleaned if cleaned else f"\x00{token.lower()}"
 
@@ -74,15 +151,8 @@ def map_whisper_timings_to_script(
     *,
     total_duration: float | None = None,
 ) -> list[WordTiming]:
-    """Project Whisper word timings onto 100% verbatim tokens from script_text.
-
-    - Never displays Whisper's guessed words.
-    - Uses difflib.SequenceMatcher on normalized tokens to anchor exact matches.
-    - Smoothly interpolates mismatched/expanded spans (e.g. 'CAHN' vs 'Công An Hà Nội',
-      'thắng 4-0' vs 'tháng 4 không') by token length between adjacent anchors.
-    - Guarantees strictly monotonic timestamps with `end > start` for every word.
-    """
-    script_tokens = re.findall(r"\S+", script_text.strip())
+    """Project Whisper word timings onto 100% verbatim tokens from script_text."""
+    script_tokens = tokenize_script_text(script_text)
     if not script_tokens:
         return list(whisper_words)
 
@@ -94,11 +164,10 @@ def map_whisper_timings_to_script(
             for tok, (s, e) in zip(script_tokens, spans)
         ]
 
-    max_end = max(
-        float(total_duration or 0.0),
-        max(float(w.end) for w in whisper_words),
-        0.1,
-    )
+    # Cap interpolation right boundary to the spoken Whisper span (not the padded silence tail)
+    spoken_end = max(float(w.end) for w in whisper_words)
+    max_end = max(spoken_end, 0.1)
+
     norm_script = [_normalize_align_token(t) for t in script_tokens]
     norm_whisper = [_normalize_align_token(w.word) for w in whisper_words]
 
@@ -119,9 +188,7 @@ def map_whisper_timings_to_script(
             distributed = _distribute_span(script_tokens[i1:i2], w_start, w_end)
             for offset, span in enumerate(distributed):
                 raw_spans[i1 + offset] = span
-        # "delete" stays None for gap interpolation; "insert" is extra Whisper output ignored
 
-    # Interpolate any unmapped ("delete") runs between their immediate anchors
     idx = 0
     while idx < n:
         if raw_spans[idx] is not None:
@@ -141,7 +208,6 @@ def map_whisper_timings_to_script(
             for offset, span in enumerate(distributed):
                 raw_spans[run_start + offset] = span
         else:
-            # Tight/zero gap between anchors: borrow room cleanly from adjacent anchor(s)
             grp_start = run_start - 1 if run_start > 0 and raw_spans[run_start - 1] is not None else run_start
             grp_end = run_end + 1 if run_end < n and raw_spans[run_end] is not None else run_end
             win_start = raw_spans[grp_start][0] if grp_start < run_start and raw_spans[grp_start] is not None else left_t
@@ -152,7 +218,6 @@ def map_whisper_timings_to_script(
             for offset, span in enumerate(distributed):
                 raw_spans[grp_start + offset] = span
 
-    # Enforce strict monotonic progression with end > start after 3-decimal rounding
     result: list[WordTiming] = []
     prev_end = 0.0
     for tok, span in zip(script_tokens, raw_spans):
@@ -167,14 +232,99 @@ def map_whisper_timings_to_script(
     return result
 
 
+def _split_balanced_range(segment: list[WordTiming], max_words: int = 6) -> list[list[WordTiming]]:
+    """Split a single clause/sentence into balanced 4-6 word beats (never creating a 1-word orphan)."""
+    n = len(segment)
+    if n == 0:
+        return []
+    if n <= max_words:
+        return [segment]
+    num_chunks = math.ceil(n / float(max_words))
+    base, rem = divmod(n, num_chunks)
+    out: list[list[WordTiming]] = []
+    pos = 0
+    for i in range(num_chunks):
+        size = base + (1 if i < rem else 0)
+        out.append(segment[pos : pos + size])
+        pos += size
+    return out
+
+
+def chunk_words_punctuation_first(
+    words: list[WordTiming],
+    *,
+    min_words: int = 4,
+    max_words: int = 6,
+) -> list[list[WordTiming]]:
+    """Punctuation-First Subtitle Chunker (protects decimals like 2.75 and scorelines like 4-0).
+
+    1. Hard-splits at sentence terminators (`(?<!\\d)[.?!;]` -> specifically `\\.(?!\\d)|[?!;]`)
+       so TWO sentences NEVER appear on the same subtitle line.
+    2. Soft-splits at commas `,` / colons `:` inside a sentence, merging tiny comma sub-clauses
+       within the SAME sentence when combined length <= `max_words` to avoid 1-word orphans.
+    3. Splits long clauses into balanced 4-6 word chunks.
+    """
+    if not words:
+        return []
+
+    # Step 1: Hard split into sentences (never merge across sentence boundaries)
+    sentences: list[list[WordTiming]] = []
+    cur_sent: list[WordTiming] = []
+    for w in words:
+        cur_sent.append(w)
+        if HARD_SENTENCE_END_RE.search(w.word):
+            sentences.append(cur_sent)
+            cur_sent = []
+    if cur_sent:
+        sentences.append(cur_sent)
+
+    all_chunks: list[list[WordTiming]] = []
+    for sent in sentences:
+        # Step 2: Split sentence on comma/colon boundaries
+        clauses: list[list[WordTiming]] = []
+        cur_clause: list[WordTiming] = []
+        for w in sent:
+            cur_clause.append(w)
+            if CLAUSE_COMMA_END_RE.search(w.word):
+                clauses.append(cur_clause)
+                cur_clause = []
+        if cur_clause:
+            clauses.append(cur_clause)
+
+        # Merge tiny (< min_words) comma clauses within the SAME sentence if combined <= max_words
+        merged_clauses: list[list[WordTiming]] = []
+        for cl in clauses:
+            if merged_clauses and (len(cl) < min_words or len(merged_clauses[-1]) < min_words):
+                if len(merged_clauses[-1]) + len(cl) <= max_words:
+                    merged_clauses[-1] = [*merged_clauses[-1], *cl]
+                    continue
+            merged_clauses.append(cl)
+
+        # Step 3: Balance each clause into 4-6 word beats (no 1-word orphans)
+        sent_chunks: list[list[WordTiming]] = []
+        for cl in merged_clauses:
+            sent_chunks.extend(_split_balanced_range(cl, max_words=max_words))
+
+        # Safety: if the last chunk inside this sentence still has 1 word, rebalance with previous chunk in same sentence
+        if len(sent_chunks) >= 2 and len(sent_chunks[-1]) == 1:
+            combined = [*sent_chunks[-2], *sent_chunks[-1]]
+            sent_chunks[-2:] = _split_balanced_range(combined, max_words=max_words)
+
+        all_chunks.extend(sent_chunks)
+
+    return all_chunks
+
+
 def _mock_align(wav_path: Path, text: str) -> AlignmentDocument:
     duration = round(_wav_duration_sec(wav_path), 3)
-    tokens = re.findall(r"\S+", text.strip()) or ["audio"]
-    step = duration / len(tokens)
+    # Leave 0.30s margin at end to mirror apad=0.35s tail pad
+    speech_dur = max(0.2, duration - 0.30) if duration > 0.6 else duration
+    tokens = tokenize_script_text(text) or ["audio"]
+    step = speech_dur / len(tokens)
     words: list[WordTiming] = []
     for idx, tok in enumerate(tokens):
         start = round(idx * step, 3)
-        end = round(min(duration, (idx + 1) * step), 3)
+        end = round(min(speech_dur, (idx + 1) * step), 3)
         words.append(WordTiming(word=tok, start=start, end=max(start + 0.01, end)))
     return AlignmentDocument(duration_sec=duration, words=words)
 
@@ -197,7 +347,7 @@ def _align_faster_whisper(wav_path: Path, model_name: str, device: str, language
             tok = str(w.word).strip()
             if tok:
                 words.append(WordTiming(word=tok, start=round(float(w.start), 3), end=round(float(w.end), 3)))
-    dur = round(float(getattr(info, "duration", 0.0) or _wav_duration_sec(wav_path)), 3)
+    dur = round(_wav_duration_sec(wav_path), 3)
     if not words:
         raise RuntimeError("faster-whisper returned 0 aligned words")
     return AlignmentDocument(duration_sec=dur, words=words)
@@ -237,7 +387,6 @@ def _parse_cli_alignment_json(json_path: Path, wav_path: Path) -> AlignmentDocum
     if isinstance(raw, dict) and "duration_sec" in raw and "words" in raw:
         return AlignmentDocument.model_validate(raw)
 
-    # Support standard whisper / whisperx JSON with segments[].words[] or word_segments[]
     words: list[WordTiming] = []
     if isinstance(raw, dict) and isinstance(raw.get("word_segments"), list):
         for w in raw["word_segments"]:
@@ -304,30 +453,26 @@ def align_audio(
     engine_override: str | None = None,
     whisper_cmd_override: str | None = None,
 ) -> AlignmentDocument:
-    """Produce word-level alignment.json validated against AlignmentDocument.
-
-    Always maps Whisper timings back onto 100% verbatim words from `script_text` so
-    misheard ASR text never appears in subtitles or captions.
-    Never silently falls back to mock; mock alignment runs ONLY when engine == 'mock'.
-    """
+    """Produce word-level alignment.json mapped onto 100% verbatim script_text tokens."""
     engine = (engine_override or get_env("WHISPER_ENGINE", "faster-whisper")).strip().lower()
     model_name = get_env("WHISPER_MODEL", "large-v3-turbo")
     device = get_env("WHISPER_DEVICE", "cpu")
+    actual_wav_dur = round(_wav_duration_sec(wav_path), 3)
 
     if engine == "mock":
         doc = _mock_align(wav_path, script_text)
     elif engine == "faster-whisper":
         raw_doc = _align_faster_whisper(wav_path, model_name, device, language)
         mapped = map_whisper_timings_to_script(raw_doc.words, script_text, total_duration=raw_doc.duration_sec)
-        doc = AlignmentDocument(duration_sec=round(max(raw_doc.duration_sec, mapped[-1].end), 3), words=mapped)
+        doc = AlignmentDocument(duration_sec=round(max(actual_wav_dur, mapped[-1].end), 3), words=mapped)
     elif engine == "whisperx":
         raw_doc = _align_whisperx(wav_path, model_name, device, language)
         mapped = map_whisper_timings_to_script(raw_doc.words, script_text, total_duration=raw_doc.duration_sec)
-        doc = AlignmentDocument(duration_sec=round(max(raw_doc.duration_sec, mapped[-1].end), 3), words=mapped)
+        doc = AlignmentDocument(duration_sec=round(max(actual_wav_dur, mapped[-1].end), 3), words=mapped)
     elif engine == "cli":
         raw_doc = _align_cli(wav_path, output_alignment_json, model_name, language, cmd_template=whisper_cmd_override)
         mapped = map_whisper_timings_to_script(raw_doc.words, script_text, total_duration=raw_doc.duration_sec)
-        doc = AlignmentDocument(duration_sec=round(max(raw_doc.duration_sec, mapped[-1].end), 3), words=mapped)
+        doc = AlignmentDocument(duration_sec=round(max(actual_wav_dur, mapped[-1].end), 3), words=mapped)
     else:
         raise ValueError(f"Unsupported WHISPER_ENGINE '{engine}'. Expected: faster-whisper | whisperx | cli | mock.")
 
@@ -349,43 +494,9 @@ def export_srt_from_alignment(
     output_srt: Path,
     words_per_cue: int = 6,
 ) -> Path:
-    """Export clean .srt subtitles grouped into balanced 5-7 word beats with tail locked to duration_sec."""
+    """Export punctuation-first .srt subtitles (4-6 words/cue, 0 merged sentences, tail locked to duration_sec)."""
     output_srt.parent.mkdir(parents=True, exist_ok=True)
-    words = alignment.words
-    chunks: list[list[WordTiming]] = []
-    cur: list[WordTiming] = []
-    target = max(5, min(7, words_per_cue))
-
-    for idx, w in enumerate(words):
-        cur.append(w)
-        ends_sentence = bool(re.search(r"[.?!;:]$", w.word))
-        ends_clause = w.word.endswith(",")
-        next_w = words[idx + 1] if idx + 1 < len(words) else None
-        remaining = len(words) - 1 - idx
-
-        if ends_sentence and len(cur) >= 4:
-            chunks.append(cur)
-            cur = []
-        elif ends_clause and len(cur) >= 5:
-            chunks.append(cur)
-            cur = []
-        elif len(cur) >= 7:
-            chunks.append(cur)
-            cur = []
-        elif len(cur) >= target:
-            if next_w and re.search(r"[.?!;:,]$", next_w.word):
-                continue
-            if remaining >= 4:
-                chunks.append(cur)
-                cur = []
-
-    if cur:
-        chunks.append(cur)
-
-    # Merge any trailing short 1-3 word fragment into the preceding block so final cues stay balanced
-    if len(chunks) >= 2 and len(chunks[-1]) <= 3 and len(chunks[-2]) + len(chunks[-1]) <= 8:
-        chunks[-2].extend(chunks[-1])
-        chunks.pop()
+    chunks = chunk_words_punctuation_first(alignment.words, min_words=4, max_words=max(4, min(6, words_per_cue)))
 
     blocks: list[str] = []
     for cue_idx, chunk in enumerate(chunks, start=1):

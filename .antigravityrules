@@ -18,10 +18,10 @@ Trước khi thực hiện hoặc trả lời bất kỳ yêu cầu nào, phân 
 ### `[Mode: Auto-Produce]` (Chế độ sản xuất video trọn gói 1 lượt)
 
 - Khi người dùng yêu cầu sản xuất video trọn gói (hoặc gắn tag `[Auto-Produce]` / `[Mode: Auto-Produce]`), Agent được phép chạy xuyên suốt trong **cùng 1 phiên duy nhất** mà **bỏ qua luật tách phiên**:
-  - Kịch bản (`script.json` + kiểm định `script_gate.py`) → Âm thanh & căn chỉnh (`voice_clean.wav` + `alignment.json`) → Tải/cắt footage & tài nguyên (`assets/`) → Render Remotion (`raw_video.mp4`) → Tự kiểm duyệt 4 ảnh `qa_frames/` bằng mắt → Tự sửa lỗi nếu phát hiện sai sót → Đóng gói thành phẩm cuối (`output/`).
+  - Dossier 5 lớp (`topic_dossier.json`) → Kịch bản (`script.json` + Hard Linter `script_gate.py`) → Âm thanh & căn chỉnh Exact Token-Cursor (`voice_clean.wav` + `alignment.json`) → Tải/cắt footage sạch quảng cáo + Logo CLB (`assets/`) → Remotion (`BroadcastMotion` + `Main` + `Cover`) → **Cổng kiểm định định lượng `qa_validator.py` (7/7 PASS + 3 ảnh kiểm chứng bắt buộc, cấm tự chấm điểm cảm tính, FAIL-FAST trước khi render NVENC)** → Tự sửa lỗi nếu FAIL → Đóng gói thành phẩm cuối (`output/`).
 - **Kỷ luật bắt buộc giữ nguyên trong `[Mode: Auto-Produce]`:**
   - Tuân thủ đầy đủ 5 luật chống xả rác bên dưới và bắt buộc vượt qua Clean Gate (`python scripts/janitor.py --check`, exit code `0`).
-  - Giữ nguyên độ bám sát bộ skill gốc `youtube-agent-skill` (`hookscore.py`, `title.py`, `deadair.py`, `chapters.py`) và không tự bịa số liệu hay công thức.
+  - Giữ nguyên độ bám sát bộ skill gốc `youtube-agent-skill` (`hookscore.py`, `title.py`, `deadair.py`, `chapters.py`), bộ `visual-standards` (`01`–`04`) và tuyệt đối không cho qua lỗi bằng nhận xét cảm tính.
 
 ## 2. Workspace Hygiene Rules (5 luật chống xả rác)
 

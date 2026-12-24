@@ -18,6 +18,9 @@ _runtime/media-library/sfx/*
 !_runtime/media-library/fonts/
 _runtime/media-library/fonts/*
 !_runtime/media-library/fonts/.gitkeep
+!_runtime/media-library/badges/
+_runtime/media-library/badges/*
+!_runtime/media-library/badges/.gitkeep
 !_runtime/tmp/
 _runtime/tmp/*
 !_runtime/tmp/.gitkeep

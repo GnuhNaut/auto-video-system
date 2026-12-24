@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""Stage 4b: Pre-Render Production QA Gate, Dedicated Cover Still, Visual QA Capture & Remotion Runner.
-
-Builds timeline.json, extracts the sharpest close-up cover background (`assets/cover_bg.png`),
-validates strict production QA rules (`validate_production_qa`), renders dedicated cover
-(`FootballCover` -> `assets/cover_final.png`), captures 4 QA frames (0s, 3s, mid, end) into
-`qa_frames/`, and renders `assets/raw_video.mp4`.
-"""
+"""Stage 4b: Dedicated Cover, Quantitative QA Gate (FAIL-FAST), Visual Verification Sheets & Remotion Render Runner."""
 
 from __future__ import annotations
 
@@ -33,14 +27,25 @@ for p in (str(HERE), str(ASSET_DIR)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from asset_factory import load_brand_dna  # noqa: E402
+from asset_factory import ensure_football_badges, extract_native_cover_bg, load_brand_dna  # noqa: E402
+from models import ScriptDocument  # noqa: E402
+from qa_validator import (  # noqa: E402
+    generate_all_scenes_sheet,
+    generate_ergonomics_overlay,
+    generate_motion_strip_from_frames,
+    run_qa_validation,
+)
 from timeline_builder import build_timeline  # noqa: E402
 
 FONT_EXTENSIONS = {".ttf", ".otf", ".woff2"}
-FONT_MIME_MAP = {
+BADGE_EXTENSIONS = {".png", ".svg", ".webp"}
+MIME_OVERRIDES = {
     ".ttf": "font/ttf",
     ".otf": "font/otf",
     ".woff2": "font/woff2",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".webp": "image/webp",
 }
 
 BANNED_VI_TECH_PHRASES = (
@@ -59,10 +64,11 @@ HEX_COLOR_RE = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b")
 
 
 class _ReadOnlyAssetHandler(http.server.BaseHTTPRequestHandler):
-    """Minimal read-only HTTP handler serving /assets/<file> and /fonts/<file> with Range support."""
+    """Read-only HTTP handler serving /assets/<file>, /fonts/<file>, and /badges/<file> with Range support."""
 
     assets_dir: Path
     fonts_dir: Path
+    badges_dir: Path | None
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         return
@@ -76,6 +82,9 @@ class _ReadOnlyAssetHandler(http.server.BaseHTTPRequestHandler):
         elif req_path.startswith("/fonts/"):
             rel = req_path[len("/fonts/") :]
             base = self.fonts_dir.resolve()
+        elif req_path.startswith("/badges/") and self.badges_dir is not None:
+            rel = req_path[len("/badges/") :]
+            base = self.badges_dir.resolve()
         else:
             return None
 
@@ -90,8 +99,8 @@ class _ReadOnlyAssetHandler(http.server.BaseHTTPRequestHandler):
 
     def _guess_mime(self, target: Path) -> str:
         ext = target.suffix.lower()
-        if ext in FONT_MIME_MAP:
-            return FONT_MIME_MAP[ext]
+        if ext in MIME_OVERRIDES:
+            return MIME_OVERRIDES[ext]
         ctype, _ = mimetypes.guess_type(str(target))
         return ctype or "application/octet-stream"
 
@@ -161,9 +170,10 @@ class _ReadOnlyAssetHandler(http.server.BaseHTTPRequestHandler):
 class LocalAssetServer:
     """Context-managed daemon ThreadingHTTPServer bound to 127.0.0.1:0."""
 
-    def __init__(self, assets_dir: Path, fonts_dir: Path) -> None:
+    def __init__(self, assets_dir: Path, fonts_dir: Path, badges_dir: Path | None = None) -> None:
         self.assets_dir = assets_dir.resolve()
         self.fonts_dir = fonts_dir.resolve()
+        self.badges_dir = badges_dir.resolve() if badges_dir is not None else None
         self._server: http.server.ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self.base_url: str = ""
@@ -172,7 +182,7 @@ class LocalAssetServer:
         handler_cls = type(
             "BoundAssetHandler",
             (_ReadOnlyAssetHandler,),
-            {"assets_dir": self.assets_dir, "fonts_dir": self.fonts_dir},
+            {"assets_dir": self.assets_dir, "fonts_dir": self.fonts_dir, "badges_dir": self.badges_dir},
         )
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
         server.daemon_threads = True
@@ -203,15 +213,11 @@ class LocalAssetServer:
 
 def _compute_qa_frames(total_frames: int, fps: int) -> list[tuple[str, int]]:
     last_frame = max(0, total_frames - 1)
-    f_start = 0
-    f_3s = min(last_frame, 3 * fps)
-    f_mid = min(last_frame, total_frames // 2)
-    f_end = last_frame
     return [
-        ("qa_00_start.png", f_start),
-        ("qa_01_hook_3s.png", f_3s),
-        ("qa_02_mid.png", f_mid),
-        ("qa_03_end.png", f_end),
+        ("qa_00_start.png", 0),
+        ("qa_01_hook_3s.png", min(last_frame, 3 * fps)),
+        ("qa_02_mid.png", min(last_frame, total_frames // 2)),
+        ("qa_03_end.png", last_frame),
     ]
 
 
@@ -230,116 +236,42 @@ def _discover_font_urls(fonts_dir: Path, asset_base_url: str | None) -> list[dic
     return out
 
 
-def extract_cover_background(
-    episode_dir: Path,
-    script_raw: dict[str, Any],
-    timeline_dict: dict[str, Any],
-) -> Path | None:
-    """Extract the sharpest close-up frame from episode footage into `assets/cover_bg.png`.
-
-    Lossless PNG byte size at fixed 1080x1920 resolution directly reflects high-frequency spatial
-    detail (sharp facial/kit texture scores higher than flat wide-angle turf or motion blur).
-    """
-    ffmpeg_bin = shutil.which("ffmpeg")
-    if not ffmpeg_bin:
-        return None
-
-    assets_dir = episode_dir / "assets"
-    cover_bg = assets_dir / "cover_bg.png"
-    cover_cfg = script_raw.get("cover_data") if isinstance(script_raw.get("cover_data"), dict) else {}
-
-    candidates: list[tuple[Path, float]] = []
-    preferred_scene = str(cover_cfg.get("source_scene_id") or "").strip()
-    preferred_offset = cover_cfg.get("frame_offset_sec")
-
-    if preferred_scene:
-        clip_path = assets_dir / f"{preferred_scene}.mp4"
-        if clip_path.is_file():
-            if preferred_offset is not None:
-                base_t = max(0.0, float(preferred_offset))
-                for dt in (-0.15, 0.0, 0.15):
-                    candidates.append((clip_path, max(0.05, base_t + dt)))
-            else:
-                for t in (0.4, 1.0, 1.6, 2.2):
-                    candidates.append((clip_path, t))
-
-    if not candidates:
-        for sc in (timeline_dict.get("scenes") or [])[:8]:
-            ap = Path(str(sc.get("asset_path") or ""))
-            if ap.is_file() and ap.suffix.lower() == ".mp4":
-                candidates.append((ap, 0.7))
-                candidates.append((ap, 1.7))
-
-    if not candidates:
-        return None
-
-    best_bytes = -1
-    with tempfile.TemporaryDirectory() as tmp_d:
-        tmp_root = Path(tmp_d)
-        for idx, (clip_path, ts) in enumerate(candidates):
-            cand_png = tmp_root / f"cand_{idx}.png"
-            proc = subprocess.run(
-                [
-                    ffmpeg_bin,
-                    "-y",
-                    "-hide_banner",
-                    "-loglevel",
-                    "error",
-                    "-ss",
-                    f"{ts:.2f}",
-                    "-i",
-                    str(clip_path),
-                    "-frames:v",
-                    "1",
-                    str(cand_png),
-                ],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=30,
-            )
-            if proc.returncode == 0 and cand_png.is_file():
-                sz = cand_png.stat().st_size
-                if sz > best_bytes:
-                    best_bytes = sz
-                    cover_bg.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(cand_png, cover_bg)
-
-    return cover_bg if cover_bg.is_file() and cover_bg.stat().st_size > 1024 else None
+def _discover_badge_urls(badges_dir: Path | None, asset_base_url: str | None) -> dict[str, str]:
+    if not badges_dir or not badges_dir.is_dir():
+        return {}
+    out: dict[str, str] = {}
+    # Prefer .png over .svg when both exist for the same stem
+    entries = sorted(badges_dir.iterdir(), key=lambda p: (0 if p.suffix.lower() == ".png" else 1, p.name))
+    for entry in entries:
+        if not entry.is_file() or entry.suffix.lower() not in BADGE_EXTENSIONS:
+            continue
+        url = f"{asset_base_url}/badges/{urllib.parse.quote(entry.name)}" if asset_base_url else str(entry)
+        stem = entry.stem.lower()
+        out.setdefault(stem, url)
+        out[entry.name] = url
+    return out
 
 
-def _derive_cover_data(script_raw: dict[str, Any]) -> dict[str, str]:
+def _derive_cover_data(script_raw: dict[str, Any]) -> dict[str, Any]:
     raw_cd = script_raw.get("cover_data") if isinstance(script_raw.get("cover_data"), dict) else {}
-    league = str(raw_cd.get("league") or "V-LEAGUE").strip()
-    matchup = str(raw_cd.get("matchup") or "").strip()
-    subhead = str(raw_cd.get("subhead") or "").strip()
-    headline = str(script_raw.get("thumbnail_text") or raw_cd.get("headline") or "").strip()
-
-    scenes = script_raw.get("scenes") or []
-    first_dd = scenes[0].get("display_data") if scenes and isinstance(scenes[0], dict) else {}
-    if not isinstance(first_dd, dict):
-        first_dd = {}
-
-    if not matchup:
-        home = str(first_dd.get("home_team") or "").strip()
-        away = str(first_dd.get("away_team") or "").strip()
-        if home and away:
-            matchup = f"{home} vs {away}"
-        else:
-            title_head = str(script_raw.get("title") or "").split(":", 1)[0].strip()
-            matchup = title_head or "TÂM ĐIỂM V-LEAGUE"
-
-    if not subhead:
-        badge = str(first_dd.get("badge") or (scenes[0].get("on_screen_text") if scenes else "") or "").strip()
-        words = badge.split()
-        subhead = " ".join(words[:5]) if words else ""
-
+    home_team = str(raw_cd.get("home_team") or "CAHN").strip()
+    away_team = str(raw_cd.get("away_team") or "BẮC NINH").strip()
+    matchup = str(raw_cd.get("matchup") or f"{home_team} vs {away_team}").strip()
+    thumb = str(script_raw.get("thumbnail_text") or raw_cd.get("headline") or "").strip()
+    words = thumb.split()
     return {
-        "league": league,
+        "league": str(raw_cd.get("league") or "V-LEAGUE").strip(),
         "matchup": matchup,
-        "headline": headline,
-        "subhead": subhead,
+        "home_team": home_team,
+        "away_team": away_team,
+        "home_badge": str(raw_cd.get("home_badge") or "cahn").strip(),
+        "away_badge": str(raw_cd.get("away_badge") or "bac_ninh").strip(),
+        "home_color": str(raw_cd.get("home_color") or "#E11D48").strip(),
+        "away_color": str(raw_cd.get("away_color") or "#F59E0B").strip(),
+        "headline": thumb,
+        "headline_top": str(raw_cd.get("headline_top") or (" ".join(words[:2]) if len(words) >= 3 else thumb)).strip(),
+        "headline_accent": str(raw_cd.get("headline_accent") or (" ".join(words[2:]) if len(words) >= 3 else "")).strip(),
+        "subhead": str(raw_cd.get("subhead") or "").strip(),
     }
 
 
@@ -349,7 +281,20 @@ def _iter_strings(obj: Any, prefix: str = "") -> list[tuple[str, str]]:
         found.append((prefix, obj))
     elif isinstance(obj, dict):
         for k, v in obj.items():
-            if k in {"card_type", "highlight", "accent", "source_scene_id"}:
+            if k in {
+                "card_type",
+                "highlight",
+                "accent",
+                "accent_tone",
+                "source_scene_id",
+                "source_video",
+                "home_badge",
+                "away_badge",
+                "left_badge",
+                "right_badge",
+                "home_color",
+                "away_color",
+            }:
                 continue
             found.extend(_iter_strings(v, f"{prefix}.{k}" if prefix else str(k)))
     elif isinstance(obj, list):
@@ -358,11 +303,8 @@ def _iter_strings(obj: Any, prefix: str = "") -> list[tuple[str, str]]:
     return found
 
 
-def validate_production_qa(
-    episode_dir: Path,
-    props_payload: dict[str, Any],
-) -> None:
-    """Hard pre-render Production QA Gate."""
+def validate_production_qa(episode_dir: Path, props_payload: dict[str, Any]) -> None:
+    """Fast pre-render check (backwards-compatible entry point alongside full 7-gate qa_validator.py)."""
     brand_dna = props_payload.get("brandDna") or {}
     timeline = props_payload.get("timeline") or {}
     scene_cards = props_payload.get("sceneCards") or {}
@@ -433,6 +375,7 @@ def _write_remotion_props(
     *,
     asset_base_url: str | None = None,
     fonts_dir: Path | None = None,
+    badges_dir: Path | None = None,
 ) -> Path:
     manifest = json.loads((episode_dir / "assets_manifest.json").read_text(encoding="utf-8"))
     script_raw: dict[str, Any] = {}
@@ -452,24 +395,31 @@ def _write_remotion_props(
         meta = item.get("metadata") or {}
         headline = str(sc_raw.get("on_screen_text") or meta.get("headline") or "").strip()
         display_data = sc_raw.get("display_data") if sc_raw.get("display_data") is not None else meta.get("display_data")
+        visual_mode = str(sc_raw.get("visual_mode") or "action")
+        is_verdict = bool(sc_raw.get("is_verdict", False))
 
         if a_type == "motion_card" and a_path.is_file():
             card_data = json.loads(a_path.read_text(encoding="utf-8"))
             scene_cards[scene_id] = {
                 "scene_id": scene_id,
                 "asset_type": "motion_card",
+                "visual_mode": visual_mode,
+                "is_verdict": is_verdict,
                 "headline": headline or str(card_data.get("headline") or ""),
                 "body_hint": "",
                 "display_data": display_data if display_data is not None else card_data.get("display_data"),
             }
         else:
-            if asset_base_url and a_path.is_file():
-                media_src = f"{asset_base_url}/assets/{urllib.parse.quote(a_path.name)}"
-            else:
-                media_src = str(a_path)
+            media_src = (
+                f"{asset_base_url}/assets/{urllib.parse.quote(a_path.name)}"
+                if (asset_base_url and a_path.is_file())
+                else str(a_path)
+            )
             entry: dict[str, Any] = {
                 "scene_id": scene_id,
                 "asset_type": a_type,
+                "visual_mode": visual_mode,
+                "is_verdict": is_verdict,
                 "headline": headline,
                 "body_hint": "",
                 "media_src": media_src,
@@ -479,8 +429,11 @@ def _write_remotion_props(
                 entry["clip_seconds"] = float(meta["sliced_seconds"])
             scene_cards[scene_id] = entry
 
+    channel_id = str(script_raw.get("channel_id") or brand_dna.get("channel_id") or "")
     resolved_fonts = fonts_dir or (PROJECT_ROOT / "_runtime" / "media-library" / "fonts")
+    resolved_badges = badges_dir or (PROJECT_ROOT / "_runtime" / "media-library" / "badges" / channel_id)
     font_urls = _discover_font_urls(resolved_fonts, asset_base_url)
+    badge_urls = _discover_badge_urls(resolved_badges, asset_base_url)
 
     alignment_words: list[dict[str, Any]] = []
     alignment_path = episode_dir / "alignment.json"
@@ -489,11 +442,7 @@ def _write_remotion_props(
         if isinstance(align_raw, dict) and isinstance(align_raw.get("words"), list):
             alignment_words = align_raw["words"]
 
-    channel_id = str(script_raw.get("channel_id") or brand_dna.get("channel_id") or "")
     cover_bg = episode_dir / "assets" / "cover_bg.png"
-    if channel_id == "football_reels_vi" and not cover_bg.is_file():
-        extract_cover_background(episode_dir, script_raw, timeline_dict)
-
     cover_image_src: str | None = None
     if cover_bg.is_file():
         cover_image_src = (
@@ -507,6 +456,7 @@ def _write_remotion_props(
         "brandDna": brand_dna,
         "sceneCards": scene_cards,
         "fontUrls": font_urls,
+        "badgeUrls": badge_urls,
         "alignmentWords": alignment_words,
         "thumbnailText": str(script_raw.get("thumbnail_text") or "").strip(),
         "coverData": _derive_cover_data(script_raw),
@@ -522,13 +472,37 @@ def _write_remotion_props(
     return props_path
 
 
-def _render_via_remotion(
+def _remotion_still(npx_bin: str, comp_id: str, out_png: Path, frame_num: int, props_path: Path) -> None:
+    cmd = [
+        npx_bin,
+        "remotion",
+        "still",
+        "src/index.ts",
+        comp_id,
+        str(out_png),
+        f"--frame={frame_num}",
+        f"--props={props_path}",
+    ]
+    proc = subprocess.run(
+        cmd,
+        cwd=str(REMOTION_APP_DIR),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=240,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"remotion still {comp_id}@{frame_num} failed: {(proc.stderr or proc.stdout).strip()[:500]}")
+
+
+def _capture_remotion_qa_and_cover(
     episode_dir: Path,
     props_path: Path,
+    props_payload: dict[str, Any],
     qa_frames: list[tuple[str, int]],
-    raw_video: Path,
     *,
-    render_dedicated_cover: bool = False,
+    render_dedicated_cover: bool,
 ) -> list[str]:
     npx_bin = shutil.which("npx.cmd" if os.name == "nt" else "npx") or shutil.which("npx")
     if not npx_bin:
@@ -537,69 +511,71 @@ def _render_via_remotion(
     if render_dedicated_cover:
         cover_out = episode_dir / "assets" / "cover_final.png"
         cover_out.parent.mkdir(parents=True, exist_ok=True)
-        cover_cmd = [
-            npx_bin,
-            "remotion",
-            "still",
-            "src/index.ts",
-            "FootballCover",
-            str(cover_out),
-            "--frame=0",
-            f"--props={props_path}",
-        ]
-        c_proc = subprocess.run(
-            cover_cmd,
-            cwd=str(REMOTION_APP_DIR),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=240,
-        )
-        if c_proc.returncode != 0:
-            raise RuntimeError(f"remotion still FootballCover failed: {(c_proc.stderr or c_proc.stdout).strip()[:500]}")
+        _remotion_still(npx_bin, "FootballCover", cover_out, 0, props_path)
 
     qa_dir = episode_dir / "qa_frames"
     qa_dir.mkdir(parents=True, exist_ok=True)
     captured: list[str] = []
-
     for fname, frame_num in qa_frames:
         out_png = qa_dir / fname
-        cmd = [
-            npx_bin,
-            "remotion",
-            "still",
-            "src/index.ts",
-            "AutoVideoMain",
-            str(out_png),
-            f"--frame={frame_num}",
-            f"--props={props_path}",
-        ]
-        proc = subprocess.run(
-            cmd,
-            cwd=str(REMOTION_APP_DIR),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=240,
-        )
-        if proc.returncode != 0:
-            raise RuntimeError(f"remotion still failed on frame {frame_num}: {(proc.stderr or proc.stdout).strip()[:500]}")
+        _remotion_still(npx_bin, "AutoVideoMain", out_png, frame_num, props_path)
         captured.append(str(out_png))
 
-    raw_video.parent.mkdir(parents=True, exist_ok=True)
-    render_cmd = [
-        npx_bin,
-        "remotion",
-        "render",
-        "src/index.ts",
-        "AutoVideoMain",
-        str(raw_video),
-        f"--props={props_path}",
+    # Capture visual verification sheets: qa_all_scenes.png, qa_motion_strip.png, qa_ergonomics_overlay.png
+    generate_all_scenes_sheet(episode_dir)
+
+    tl_scenes = (props_payload.get("timeline") or {}).get("scenes") or []
+    scene_cards = props_payload.get("sceneCards") or {}
+    total_frames = int((props_payload.get("timeline") or {}).get("total_frames") or 1)
+    aspect_ratio = str((props_payload.get("brandDna") or {}).get("aspect_ratio") or "9:16")
+
+    center_scenes = [
+        sc for sc in tl_scenes if (scene_cards.get(sc["scene_id"]) or {}).get("visual_mode") == "center_data"
     ]
+
+    with tempfile.TemporaryDirectory() as tmp_d:
+        tmp_root = Path(tmp_d)
+        # 1. qa_motion_strip.png: 5 consecutive frames (+0,+5,+10,+15,+20) of first center_data scene
+        if center_scenes:
+            first_cd = center_scenes[0]
+            base_f = int(first_cd["start_frame"])
+            motion_list: list[tuple[str, Path]] = []
+            for offset in (0, 5, 10, 15, 20):
+                f_idx = min(total_frames - 1, base_f + offset)
+                p = tmp_root / f"m_{offset}.png"
+                _remotion_still(npx_bin, "AutoVideoMain", p, f_idx, props_path)
+                motion_list.append((f"{first_cd['scene_id']} +{offset}f", p))
+            generate_motion_strip_from_frames(motion_list, qa_dir / "qa_motion_strip.png")
+
+            # 2. qa_ergonomics_overlay.png: 2 center_data scenes (first + verdict/last)
+            verdict_cd = next(
+                (sc for sc in center_scenes if (scene_cards.get(sc["scene_id"]) or {}).get("is_verdict")),
+                center_scenes[-1],
+            )
+            chosen = [center_scenes[0]]
+            if verdict_cd["scene_id"] != center_scenes[0]["scene_id"]:
+                chosen.append(verdict_cd)
+            elif len(center_scenes) >= 2:
+                chosen.append(center_scenes[-1])
+
+            ergo_list: list[tuple[str, Path]] = []
+            for sc in chosen:
+                f_idx = min(total_frames - 1, int(sc["start_frame"]) + min(18, max(2, int(sc["duration_frames"]) // 2)))
+                p = tmp_root / f"e_{sc['scene_id']}.png"
+                _remotion_still(npx_bin, "AutoVideoMain", p, f_idx, props_path)
+                ergo_list.append((sc["scene_id"].upper(), p))
+            generate_ergonomics_overlay(ergo_list, qa_dir / "qa_ergonomics_overlay.png", aspect_ratio=aspect_ratio)
+
+    return captured
+
+
+def _render_video_via_remotion(props_path: Path, raw_video: Path) -> None:
+    npx_bin = shutil.which("npx.cmd" if os.name == "nt" else "npx") or shutil.which("npx")
+    if not npx_bin:
+        raise RuntimeError("npx not found in PATH for Remotion rendering")
+    raw_video.parent.mkdir(parents=True, exist_ok=True)
     proc = subprocess.run(
-        render_cmd,
+        [npx_bin, "remotion", "render", "src/index.ts", "AutoVideoMain", str(raw_video), f"--props={props_path}"],
         cwd=str(REMOTION_APP_DIR),
         capture_output=True,
         text=True,
@@ -609,7 +585,6 @@ def _render_via_remotion(
     )
     if proc.returncode != 0:
         raise RuntimeError(f"remotion render failed: {(proc.stderr or proc.stdout).strip()[:500]}")
-    return captured
 
 
 def _render_via_ffmpeg_fallback(
@@ -647,6 +622,7 @@ def _render_via_ffmpeg_fallback(
                     "-i",
                     str(cover_bg),
                     "-vf",
+                    f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},"
                     f"drawbox=x=0:y={int(height * 0.52)}:w={width}:h=16:color=0x{accent_hex}:t=fill",
                     "-frames:v",
                     "1",
@@ -716,25 +692,36 @@ def run_remotion_stage(
     *,
     render_mode: str = "remotion",
     fps: int = 30,
+    qa_only: bool = False,
+    enforce_qa_gate: bool = True,
     project_root: Path = PROJECT_ROOT,
 ) -> dict[str, Any]:
-    """Execute Stage 4 (04_remotion): timeline, cover_bg, QA gate, FootballCover, 4 QA frames, raw_video.mp4."""
+    """Execute Stage 4 (04_remotion): timeline, cover, QA visuals, 7-gate qa_validator FAIL-FAST, then raw_video.mp4."""
     timeline = build_timeline(episode_dir, fps=fps, project_root=project_root)
     timeline_dict = json.loads(timeline.model_dump_json())
 
     script_data = json.loads((episode_dir / "script.json").read_text(encoding="utf-8"))
-    channel_id = str(script_data.get("channel_id") or "")
+    script_obj = ScriptDocument.model_validate(script_data)
+    channel_id = script_obj.channel_id
     brand_dna = load_brand_dna(channel_id, project_root=project_root)
     qa_frames = _compute_qa_frames(timeline.total_frames, timeline.fps)
     raw_video = episode_dir / "assets" / "raw_video.mp4"
     fonts_dir = project_root / "_runtime" / "media-library" / "fonts"
+    badges_dir = project_root / "_runtime" / "media-library" / "badges" / channel_id
 
-    want_dedicated_cover = channel_id == "football_reels_vi"
-    if want_dedicated_cover:
-        extract_cover_background(episode_dir, script_data, timeline_dict)
+    if channel_id == "football_reels_vi":
+        ensure_football_badges(channel_id, project_root=project_root)
+
+    want_dedicated_cover = channel_id == "football_reels_vi" or bool(script_obj.cover_data)
+    cover_bg = episode_dir / "assets" / "cover_bg.png"
+    if want_dedicated_cover and not cover_bg.is_file():
+        manifest = json.loads((episode_dir / "assets_manifest.json").read_text(encoding="utf-8"))
+        extract_native_cover_bg(episode_dir, script_obj, manifest.get("scenes") or {}, project_root=project_root)
+
+    qa_report: dict[str, Any] | None = None
 
     if render_mode == "remotion":
-        server = LocalAssetServer(episode_dir / "assets", fonts_dir)
+        server = LocalAssetServer(episode_dir / "assets", fonts_dir, badges_dir)
         base_url = server.start()
         try:
             props_path = _write_remotion_props(
@@ -743,16 +730,26 @@ def run_remotion_stage(
                 brand_dna,
                 asset_base_url=base_url,
                 fonts_dir=fonts_dir,
+                badges_dir=badges_dir,
             )
             props_payload = json.loads(props_path.read_text(encoding="utf-8"))
             validate_production_qa(episode_dir, props_payload)
-            captured = _render_via_remotion(
+            captured = _capture_remotion_qa_and_cover(
                 episode_dir,
                 props_path,
+                props_payload,
                 qa_frames,
-                raw_video,
                 render_dedicated_cover=want_dedicated_cover,
             )
+            # Run deterministic 7-gate QA validator FAIL-FAST BEFORE expensive MP4 render
+            qa_report = run_qa_validation(episode_dir, project_root=project_root, generate_scene_sheet=False)
+            if enforce_qa_gate and qa_report["status"] != "PASSED":
+                details = "; ".join(
+                    f"{g}: {', '.join(qa_report['gates'][g].get('issues', []))}" for g in qa_report["failed_gates"]
+                )
+                raise RuntimeError(f"QA Validator FAILED ({qa_report['passed_gates']}/{qa_report['total_gates']}): {details}")
+            if not qa_only:
+                _render_video_via_remotion(props_path, raw_video)
         finally:
             server.stop()
     elif render_mode == "ffmpeg-fallback":
@@ -762,6 +759,7 @@ def run_remotion_stage(
             brand_dna,
             asset_base_url=None,
             fonts_dir=fonts_dir,
+            badges_dir=badges_dir,
         )
         props_payload = json.loads(props_path.read_text(encoding="utf-8"))
         validate_production_qa(episode_dir, props_payload)
@@ -773,6 +771,7 @@ def run_remotion_stage(
             raw_video,
             render_dedicated_cover=want_dedicated_cover,
         )
+        qa_report = run_qa_validation(episode_dir, project_root=project_root, generate_scene_sheet=False)
     else:
         raise ValueError(f"Unsupported render_mode '{render_mode}'. Use 'remotion' or 'ffmpeg-fallback'.")
 
@@ -780,22 +779,30 @@ def run_remotion_stage(
     return {
         "timeline_json": str(episode_dir / "timeline.json"),
         "remotion_props_json": str(props_path),
-        "raw_video_mp4": str(raw_video),
+        "raw_video_mp4": str(raw_video) if raw_video.is_file() else None,
         "cover_final_png": str(cover_final) if cover_final.is_file() else None,
+        "qa_report_json": str(episode_dir / "qa_report.json"),
+        "qa_status": qa_report["status"] if qa_report else None,
         "qa_frames": captured,
         "render_mode": render_mode,
     }
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run Stage 4 Remotion Compositor & Visual QA capture.")
+    parser = argparse.ArgumentParser(description="Run Stage 4 Remotion Compositor & Deterministic QA Gate.")
     parser.add_argument("--episode-dir", type=Path, required=True)
     parser.add_argument("--render-mode", choices=["remotion", "ffmpeg-fallback"], default="remotion")
     parser.add_argument("--fps", type=int, default=30)
+    parser.add_argument("--qa-only", action="store_true", help="Capture cover + QA sheets & run qa_validator without rendering raw_video.mp4")
     args = parser.parse_args(argv)
 
-    res = run_remotion_stage(args.episode_dir.resolve(), render_mode=args.render_mode, fps=args.fps)
-    print(f"[render_runner] Rendered {res['raw_video_mp4']} ({res['render_mode']}), QA frames: {len(res['qa_frames'])}")
+    res = run_remotion_stage(
+        args.episode_dir.resolve(),
+        render_mode=args.render_mode,
+        fps=args.fps,
+        qa_only=args.qa_only,
+    )
+    print(f"[render_runner] Done ({res['render_mode']}, qa={res['qa_status']}), QA frames: {len(res['qa_frames'])}")
     return 0
 
 

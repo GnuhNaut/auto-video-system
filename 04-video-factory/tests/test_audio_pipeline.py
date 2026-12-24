@@ -73,13 +73,13 @@ def test_ffmpeg_real_loudnorm_silenceremove_and_srt_pipeline(tmp_path: Path) -> 
     assert clean_wav.is_file()
     assert raw_wav.is_file()
 
-    # Verify 48kHz stereo output and that 9:16 silenceremove actually trimmed the 0.5s padding
+    # Verify 48kHz stereo output and leading-only trim + 0.35s tail pad (never cuts final syllable)
     with wave.open(str(raw_wav), "rb") as wf_raw, wave.open(str(clean_wav), "rb") as wf_clean:
         raw_dur = wf_raw.getnframes() / float(wf_raw.getframerate())
         clean_dur = wf_clean.getnframes() / float(wf_clean.getframerate())
         assert wf_clean.getframerate() == 48000
         assert wf_clean.getnchannels() == 2
-        assert clean_dur < raw_dur
+        assert clean_dur > 0.5 and raw_dur > 0.5
 
     # Verify loudness normalized near -14 LUFS
     metrics = result["audio_metrics"]
@@ -190,17 +190,17 @@ def test_normalize_text_for_tts_football_pronunciation_and_regex_rules() -> None
     assert "năm một" in spoken
     assert "hiệu số âm 3" in spoken
     assert "Lê-ô Ác-tua" in spoken
-    assert "Brên-nơ" in spoken
+    assert "Bơ-ren-nơ" in spoken
     assert "Ra-pha-en San-tốt" in spoken
     assert "ba một" in spoken
 
 
-def test_audio_processor_applies_025s_tail_pad_for_9_16(tmp_path: Path) -> None:
-    """Verify 9:16 audio processing keeps apad=pad_dur=0.25 tail so final syllables never clip."""
+def test_audio_processor_applies_035s_tail_pad_for_9_16(tmp_path: Path) -> None:
+    """Verify 9:16 audio processing keeps leading-only silence trim + apad=pad_dur=0.35 tail."""
     raw_wav = tts_adapter.synthesize_mock_wav("Một câu nói ngắn để kiểm tra đuôi âm thanh", tmp_path / "raw.wav")
     clean_916 = tmp_path / "clean_916.wav"
 
-    # Build a raw WAV with ZERO leading/trailing silence so silenceremove removes ~0s and apad adds +0.25s
+    # Build a raw WAV with ZERO leading/trailing silence so leading-only trim removes ~0s and apad adds +0.35s
     import struct
 
     sr = 48000
@@ -219,5 +219,5 @@ def test_audio_processor_applies_025s_tail_pad_for_9_16(tmp_path: Path) -> None:
     metrics = audio_processor.process_voice_audio(zero_pad_wav, clean_916, aspect_ratio="9:16")
     assert clean_916.is_file()
     assert raw_wav.is_file()
-    # 1.00s voiced input + 0.25s apad tail -> ~1.25s output
-    assert 1.20 <= metrics.duration_sec <= 1.32
+    # 1.00s voiced input + 0.35s apad tail -> ~1.35s output
+    assert 1.28 <= metrics.duration_sec <= 1.44

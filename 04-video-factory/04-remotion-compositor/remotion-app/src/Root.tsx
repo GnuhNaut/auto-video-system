@@ -73,11 +73,19 @@ const defaultProps: AutoVideoProps = {
     },
   },
   fontUrls: [],
-  thumbnailText: "CẦN 5 BÀN",
+  badgeUrls: {},
+  thumbnailText: "CẦN THẮNG 5 BÀN",
   coverData: {
-    league: "V-LEAGUE",
-    matchup: "CAHN vs BẮC NINH",
-    subhead: "BẪY CỬA TRÊN HÀNG ĐẪY",
+    league: "V-LEAGUE · ĐÁ BÙ VÒNG 8",
+    home_team: "CAHN",
+    away_team: "BẮC NINH",
+    home_badge: "cahn",
+    away_badge: "bac_ninh",
+    home_color: "#E11D48",
+    away_color: "#F59E0B",
+    headline_top: "CẦN THẮNG",
+    headline_accent: "5 BÀN",
+    subhead: "BẪY CÁCH BIỆT HÀNG ĐẪY",
   },
 };
 

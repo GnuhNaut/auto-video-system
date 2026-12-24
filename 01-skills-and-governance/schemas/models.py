@@ -38,6 +38,14 @@ class ScriptScene(BaseModel):
     id: str = Field(..., min_length=1)
     text: str = Field(..., min_length=1)
     visual_cue: str = Field(..., min_length=1)
+    visual_mode: Literal["action", "center_data"] = Field(
+        default="action",
+        description="Layout mode: 'action' (full-bleed unobstructed footage) or 'center_data' (golden-zone motion graphic).",
+    )
+    is_verdict: bool = Field(
+        default=False,
+        description="Marks the score/verdict scene so audio synthesis can insert a crisp dramatic pause beforehand.",
+    )
     on_screen_text: str | None = Field(default=None, description="Matches [ON SCREEN: ...] cue from yt-script.")
     display_data: dict[str, Any] | None = Field(
         default=None,
@@ -55,12 +63,16 @@ class ScriptDocument(BaseModel):
     episode_id: str = Field(..., min_length=1)
     channel_id: str = Field(..., min_length=1)
     title: str = Field(default="", description="Video title paired with thumbnail_text for title.py linting.")
-    thumbnail_text: str = Field(default="", description="Thumbnail overlay text (<= 3 words recommended).")
+    thumbnail_text: str = Field(default="", description="Thumbnail overlay text (<= 4 words recommended).")
     caption_body: str = Field(default="", description="Natural 2-3 line Reels/social caption without internal channel_id.")
     pinned_comment: str = Field(default="", description="Natural audience discussion question for pinned comment.")
     cover_data: dict[str, Any] | None = Field(
         default=None,
-        description="Optional metadata for dedicated cover composition (league, matchup, subhead, source_scene_id, frame_offset_sec).",
+        description="Dedicated cover metadata (league, home_team, away_team, home_badge, away_badge, home_color, away_color, headline_top, headline_accent, subhead).",
+    )
+    dossier_path: str = Field(
+        default="",
+        description="Path to 5-layer topic_dossier.json backing verified episode claims.",
     )
     aspect_ratio: Literal["16:9", "9:16"]
     language: str = Field(..., min_length=2, max_length=16)

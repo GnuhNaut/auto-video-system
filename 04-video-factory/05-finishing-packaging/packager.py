@@ -33,6 +33,7 @@ for p in (str(SCHEMAS_DIR), str(AUDIO_DIR)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
+from audio_processor import ensure_sports_pulse_bgm, load_audio_profile  # noqa: E402
 from models import AudioMetrics, AuditLogDocument, ScriptDocument, TimelineDocument, TopicBrief  # noqa: E402
 from tts_adapter import load_voice_config  # noqa: E402
 
@@ -357,6 +358,7 @@ def run_finishing_stage(
         source_outlier_id = brief.source_outlier_id
 
     voice_cfg = load_voice_config(script.channel_id, project_root=project_root)
+    audio_profile = load_audio_profile(script.channel_id, project_root=project_root)
     seo_tpl = load_seo_template(script.channel_id, project_root=project_root)
 
     slug = slugify_title(script.title or script.episode_id, fallback=script.episode_id)
@@ -370,7 +372,10 @@ def run_finishing_stage(
     final_srt = out_dir / f"{slug}.srt"
 
     bgm_path = Path(timeline.bgm_path) if timeline.bgm_path else None
-    if bgm_path is None or not bgm_path.is_file():
+    bgm_mode = str(audio_profile.get("bgm_mode") or "ambient").lower()
+    if bgm_mode == "sports_pulse":
+        bgm_path = ensure_sports_pulse_bgm(project_root)
+    elif bgm_path is None or not bgm_path.is_file():
         default_bgm = project_root / "_runtime" / "media-library" / "bgm" / "ambient_pad.wav"
         fallback_bgm = Path(r"E:\Workspace\fairuse\data\bgm\ambient_pad.wav")
         if not default_bgm.is_file() and fallback_bgm.is_file():
@@ -379,14 +384,18 @@ def run_finishing_stage(
         if default_bgm.is_file():
             bgm_path = default_bgm
 
-    sfx_enabled = bool(voice_cfg.get("enable_sfx", True))
+    duck_cfg = dict(voice_cfg.get("auto_ducking", {}))
+    if "bgm_base_db" in audio_profile:
+        duck_cfg["bgm_base_db"] = float(audio_profile["bgm_base_db"])
+
+    sfx_enabled = bool(audio_profile.get("enable_sfx", voice_cfg.get("enable_sfx", True)))
     sfx_dicts = [ev.model_dump() for ev in timeline.sfx_events] if sfx_enabled else []
     codec_used = mux_final_video(
         raw_video,
         voice_clean,
         final_mp4,
         bgm_path=bgm_path,
-        duck_cfg=voice_cfg.get("auto_ducking", {}),
+        duck_cfg=duck_cfg,
         sfx_events=sfx_dicts,
         fps=timeline.fps,
         prefer_nvenc=prefer_nvenc,

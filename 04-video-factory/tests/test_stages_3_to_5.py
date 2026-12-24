@@ -365,7 +365,7 @@ def test_dedicated_football_cover_and_facebook_post_pack(tmp_path: Path) -> None
     subprocess.run(
         [
             ffmpeg_bin, "-y", "-hide_banner",
-            "-f", "lavfi", "-i", "testsrc=size=640x360:rate=24:duration=4",
+            "-f", "lavfi", "-i", "testsrc=size=1280x720:rate=24:duration=10",
             "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
             str(src_clip),
         ],

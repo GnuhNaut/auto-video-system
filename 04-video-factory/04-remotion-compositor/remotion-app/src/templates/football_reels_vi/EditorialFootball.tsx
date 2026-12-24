@@ -2,14 +2,20 @@ import React, { useMemo } from "react";
 import {
   AbsoluteFill,
   Img,
-  Loop,
   OffthreadVideo,
   Sequence,
   interpolate,
-  spring,
   useCurrentFrame,
   useVideoConfig,
 } from "remotion";
+import { AlertTriangle, ShieldAlert, Target, TrendingUp } from "lucide-react";
+import {
+  AnimatedCounter,
+  AnimatedStatBar,
+  ClubCrest,
+  EditorialReveal,
+  ScoreSlamCard,
+} from "../../components/BroadcastMotion";
 import type {
   AutoVideoProps,
   BrandDnaData,
@@ -20,91 +26,56 @@ import type {
 } from "../../types";
 
 /**
- * Editorial Sports Broadcast template for `football_reels_vi` (v1.2 — Visual Standards Compliant).
+ * Production-Grade Editorial Sports Broadcast Template v2.1 (`football_reels_vi`).
  *
- * - Strictly ZERO fixed header bar (`LPBANK V-LEAGUE ... | 01/06` removed).
- * - Strictly ZERO oversized black box covering 35% of screen (footage occupies >= 80% of frame).
- * - Compact translucent data overlay at `top: 195px` (<= 20% height, `rgba(10,14,20,0.72)` + `blur(6px)`):
- *   4 streamlined types: `matchup_pill`, `stat_strip`, `key_factor` (max 3 items), `score_stamp`.
- * - Borderless centered Karaoke subtitles (`left: 64px`, `right: 64px`, `bottom: 350px`, `textAlign: "center"`):
- *   ZERO background box, ZERO left red bar; `58px` `Be Vietnam Pro ExtraBold`, `#FFFFFF`,
- *   `WebkitTextStroke: "3px #0A0D12"`, `paintOrder: "stroke fill"`, `textShadow: "0 4px 14px rgba(0,0,0,0.92)"`,
- *   grouped 5-7 words/beat in 1-2 balanced lines, live spoken word highlighted in `#FFD43B`.
+ * - ZERO `<Loop>` (every sliced clip >= scene_dur + 1.5s, min 6s -> smooth single pass).
+ * - ZERO top bars or cards at `top < 28%`.
+ * - Strict `<Sequence from={scene.start_frame} durationInFrames={scene.duration_frames}>` (0 drift, 0 overlap)
+ *   with snappy 4-frame micro-entrance (`scale: 1.04 -> 1.0`).
+ * - Alternating `visual_mode`:
+ *   - `"action"`: 100% full-bleed crisp football action + bottom subtitle scrim only.
+ *   - `"center_data"`: blurred/dimmed footage (`blur(12px) brightness(0.30)`) + BroadcastMotion card
+ *     locked inside Golden Zone (`top: 34%`, `maxHeight: 26%`, `left: 52px`, `right: 52px`) with real ClubCrests
+ *     and strictly 1 accent color per card (`#E11D48` or `#10B981`).
+ * - Borderless centered Karaoke subtitles at `bottom: 340px`, `left: 60px`, `right: 60px`, `56px` ExtraBold,
+ *   `WebkitTextStroke: "3px #090C12"`, `paintOrder: "stroke fill"`, live word highlighted in `#FACC15`.
  */
 
-type ResolvedTheme = {
-  bg: string;
-  overlayBg: string;
-  pillBg: string;
-  border: string;
-  primaryText: string;
-  secondaryText: string;
-  accent: string;
-  gold: string;
-  headingFont: string;
-  bodyFont: string;
-  subtitleFont: string;
-};
-
-type StatMetricItem = {
-  label: string;
-  value: string;
-  highlight?: "gold" | "crimson" | "neutral" | string;
-};
+const CARD_BG = "rgba(11, 15, 23, 0.94)";
+const CARD_BORDER = "1px solid rgba(255, 255, 255, 0.16)";
+const RED_ACCENT = "#E11D48";
+const GREEN_ACCENT = "#10B981";
 
 type DisplayData = {
-  card_type?: "matchup_pill" | "stat_strip" | "key_factor" | "score_stamp" | string;
-  league?: string;
-  venue?: string;
+  card_type?: "versus_banner" | "stat_duel" | "trap_callout" | "score_verdict" | string;
+  accent_tone?: "red" | "green" | string;
   eyebrow?: string;
   home_team?: string;
   away_team?: string;
+  home_badge?: string;
+  away_badge?: string;
   home_note?: string;
   away_note?: string;
-  badge?: string;
-  metrics?: StatMetricItem[];
+  subline?: string;
+  left_label?: string;
+  left_badge?: string;
+  left_value?: number;
+  left_prefix?: string;
+  left_suffix?: string;
+  right_label?: string;
+  right_badge?: string;
+  right_value?: number;
+  right_prefix?: string;
+  right_suffix?: string;
   takeaway?: string;
-  title?: string;
-  items?: string[];
-  home_score?: number | string;
-  away_score?: number | string;
+  big_number?: number;
+  big_prefix?: string;
+  big_suffix?: string;
+  big_text?: string;
+  home_score?: number;
+  away_score?: number;
   verdict?: string;
 };
-
-function buildFontStack(primary: string | undefined, fallback: string): string {
-  const cleaned = (primary || "").replace(/"/g, "").trim();
-  if (!cleaned) return fallback;
-  if (fallback.toLowerCase().includes(`"${cleaned.toLowerCase()}"`)) return fallback;
-  return `"${cleaned}", ${fallback}`;
-}
-
-function resolveTheme(brandDna: BrandDnaData): ResolvedTheme {
-  const p = brandDna.color_palette;
-  const t = brandDna.typography;
-
-  return {
-    bg: p?.background || "#080C12",
-    overlayBg: "rgba(10, 14, 20, 0.72)",
-    pillBg: "rgba(255, 255, 255, 0.08)",
-    border: "rgba(255, 255, 255, 0.18)",
-    primaryText: "#FFFFFF",
-    secondaryText: "#E2E8F0",
-    accent: p?.accent || "#E63946",
-    gold: "#FFD43B",
-    headingFont: buildFontStack(
-      t?.heading_font || "Oswald",
-      '"Oswald", "Be Vietnam Pro", sans-serif'
-    ),
-    bodyFont: buildFontStack(
-      t?.body_font || "Be Vietnam Pro",
-      '"Be Vietnam Pro", "Segoe UI", sans-serif'
-    ),
-    subtitleFont: buildFontStack(
-      t?.subtitle_font || "Be Vietnam Pro",
-      '"Be Vietnam Pro", "Segoe UI", sans-serif'
-    ),
-  };
-}
 
 function inferFontWeight(stem: string): number {
   const lower = stem.toLowerCase();
@@ -144,142 +115,445 @@ function buildFontFaceCss(fontUrls?: FontFaceEntry[]): string {
   return rules.join("\n");
 }
 
+function resolveBadgeSrc(
+  rawRef: string | undefined,
+  badgeUrls?: Record<string, string>
+): string | undefined {
+  if (!rawRef) return undefined;
+  if (rawRef.startsWith("http://") || rawRef.startsWith("https://")) return rawRef;
+  if (!badgeUrls) return undefined;
+  if (badgeUrls[rawRef]) return badgeUrls[rawRef];
+  const stem = rawRef.replace(/\.(png|svg|webp)$/i, "").toLowerCase();
+  return badgeUrls[stem];
+}
+
 /* ===========================
- * KARAOKE BEAT GROUPING (5-7 words/beat, 1-2 balanced lines, zero 2-3 word fragments)
+ * PUNCTUATION-SYNCED KARAOKE BEATS
+ * Uses timeline.subtitles (already chunked punctuation-first 4-6 words by timeline_builder.py)
+ * mapped 1:1 to exact alignmentWords for frame-accurate #FACC15 live word glow.
  * =========================== */
 
 type KaraokeBeat = {
   words: WordTimingEntry[];
-  startSec: number;
-  endSec: number;
+  startFrame: number;
+  endFrame: number;
 };
 
-function buildKaraokeBeats(
-  alignmentWords: WordTimingEntry[] | undefined,
+function buildSyncedKaraokeBeats(
   subtitles: TimelineSubtitleTrack[],
+  alignmentWords: WordTimingEntry[] | undefined,
   fps: number,
   totalFrames: number
 ): KaraokeBeat[] {
-  const totalSec = totalFrames / Math.max(1, fps);
+  const beats: KaraokeBeat[] = [];
+  let cursor = 0;
 
-  if (alignmentWords && alignmentWords.length > 0) {
-    const beats: KaraokeBeat[] = [];
-    let current: WordTimingEntry[] = [];
-
-    const flush = () => {
-      if (current.length === 0) return;
-      beats.push({
-        words: current,
-        startSec: current[0].start,
-        endSec: current[current.length - 1].end,
-      });
-      current = [];
-    };
-
-    const isStrongEnd = (w: string) => /[.?!;:]$/.test(w);
-    const isAnyPunct = (w: string) => /[.?!;:,]$/.test(w);
-
-    for (let i = 0; i < alignmentWords.length; i++) {
-      const w = alignmentWords[i];
-      current.push(w);
-      const next = i + 1 < alignmentWords.length ? alignmentWords[i + 1] : null;
-      const remaining = alignmentWords.length - 1 - i;
-
-      if (isStrongEnd(w.word) && current.length >= 4) {
-        flush();
-      } else if (w.word.endsWith(",") && current.length >= 5) {
-        flush();
-      } else if (current.length >= 7) {
-        flush();
-      } else if (current.length === 6) {
-        if (next && isAnyPunct(next.word)) {
-          continue;
-        }
-        if (remaining >= 4) {
-          flush();
-        }
-      } else if (current.length === 5 && remaining >= 5 && isAnyPunct(w.word)) {
-        flush();
-      }
-    }
-    flush();
-
-    // Merge any short (< 4 words) fragment into adjacent beat so beats stay balanced (5-7 words)
-    for (let k = beats.length - 1; k > 0; k--) {
-      if (beats[k].words.length <= 3 && beats[k - 1].words.length + beats[k].words.length <= 8) {
-        beats[k - 1].words = [...beats[k - 1].words, ...beats[k].words];
-        beats[k - 1].endSec = beats[k].endSec;
-        beats.splice(k, 1);
-      }
-    }
-    if (beats.length >= 2 && beats[0].words.length <= 3 && beats[0].words.length + beats[1].words.length <= 8) {
-      beats[1].words = [...beats[0].words, ...beats[1].words];
-      beats[1].startSec = beats[0].startSec;
-      beats.shift();
-    }
-
-    if (beats.length > 0) {
-      beats[beats.length - 1].endSec = Math.max(beats[beats.length - 1].endSec, totalSec);
-    }
-    return beats;
-  }
-
-  // Fallback from timeline.subtitles
-  const fallback = subtitles.map((sub) => {
+  for (let i = 0; i < subtitles.length; i++) {
+    const sub = subtitles[i];
     const tokens = sub.text.trim().split(/\s+/).filter(Boolean);
-    const startSec = sub.start_frame / fps;
-    const endSec = Math.max(startSec + 0.1, sub.end_frame / fps);
-    const step = (endSec - startSec) / Math.max(1, tokens.length);
-    return {
-      words: tokens.map((tok, idx) => ({
-        word: tok,
-        start: startSec + idx * step,
-        end: startSec + (idx + 1) * step,
-      })),
-      startSec,
-      endSec,
-    };
-  });
-  if (fallback.length > 0) {
-    fallback[fallback.length - 1].endSec = Math.max(fallback[fallback.length - 1].endSec, totalSec);
+    const isLast = i === subtitles.length - 1;
+    const endFrame = isLast ? totalFrames : sub.end_frame;
+
+    if (alignmentWords && cursor + tokens.length <= alignmentWords.length) {
+      const slice = alignmentWords.slice(cursor, cursor + tokens.length);
+      cursor += tokens.length;
+      beats.push({ words: slice, startFrame: sub.start_frame, endFrame });
+    } else {
+      const startSec = sub.start_frame / fps;
+      const endSec = Math.max(startSec + 0.1, endFrame / fps);
+      const step = (endSec - startSec) / Math.max(1, tokens.length);
+      beats.push({
+        words: tokens.map((tok, idx) => ({
+          word: tok,
+          start: startSec + idx * step,
+          end: startSec + (idx + 1) * step,
+        })),
+        startFrame: sub.start_frame,
+        endFrame,
+      });
+    }
   }
-  return fallback;
+  return beats;
 }
 
 /* ===========================
- * LAYER 0: FULL-BLEED CLOSE-UP FOOTAGE (>= 80% unobstructed screen)
+ * GOLDEN-ZONE CENTER DATA CARDS (top: 34%, maxHeight: 26%, left: 52px, right: 52px)
  * =========================== */
 
-const FootageBackdrop: React.FC<{
+const CenterDataCard: React.FC<{
   card: SceneCardMeta;
-  durationInFrames: number;
-  fps: number;
-}> = ({ card, durationInFrames, fps }) => {
+  badgeUrls?: Record<string, string>;
+  headingFont: string;
+  bodyFont: string;
+}> = ({ card, badgeUrls, headingFont, bodyFont }) => {
+  const data = (card.display_data ?? {}) as DisplayData;
+  const accent = data.accent_tone === "green" ? GREEN_ACCENT : RED_ACCENT;
+  const cardType = data.card_type || "trap_callout";
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        top: "34%",
+        left: 52,
+        right: 52,
+        maxHeight: "26%",
+        boxSizing: "border-box",
+        overflow: "hidden",
+        backgroundColor: CARD_BG,
+        backdropFilter: "blur(12px)",
+        WebkitBackdropFilter: "blur(12px)",
+        border: CARD_BORDER,
+        borderTop: `5px solid ${accent}`,
+        borderRadius: 12,
+        padding: "26px 28px",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "center",
+        gap: 16,
+        zIndex: 25,
+      }}
+    >
+      {cardType === "versus_banner" ? (
+        <>
+          {data.eyebrow ? (
+            <EditorialReveal delayFrames={0}>
+              <div
+                style={{
+                  textAlign: "center",
+                  fontFamily: bodyFont,
+                  fontSize: 20,
+                  fontWeight: 800,
+                  color: "#94A3B8",
+                  letterSpacing: "0.08em",
+                  textTransform: "uppercase",
+                }}
+              >
+                {data.eyebrow}
+              </div>
+            </EditorialReveal>
+          ) : null}
+
+          <EditorialReveal delayFrames={4}>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 16,
+              }}
+            >
+              <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+                <ClubCrest
+                  src={resolveBadgeSrc(data.home_badge, badgeUrls)}
+                  label={data.home_team || "CAHN"}
+                  accentColor={accent}
+                  size={78}
+                />
+                <span
+                  style={{
+                    fontFamily: headingFont,
+                    fontSize: 38,
+                    fontWeight: 700,
+                    color: "#FFFFFF",
+                    textTransform: "uppercase",
+                  }}
+                >
+                  {data.home_team || "CAHN"}
+                </span>
+                {data.home_note ? (
+                  <span style={{ fontFamily: bodyFont, fontSize: 20, fontWeight: 700, color: "#94A3B8" }}>
+                    {data.home_note}
+                  </span>
+                ) : null}
+              </div>
+
+              <div
+                style={{
+                  fontFamily: headingFont,
+                  fontSize: 40,
+                  fontWeight: 700,
+                  color: "#FFFFFF",
+                  backgroundColor: accent,
+                  padding: "6px 18px",
+                  borderRadius: 6,
+                }}
+              >
+                VS
+              </div>
+
+              <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+                <ClubCrest
+                  src={resolveBadgeSrc(data.away_badge, badgeUrls)}
+                  label={data.away_team || "BẮC NINH"}
+                  accentColor="#94A3B8"
+                  size={78}
+                />
+                <span
+                  style={{
+                    fontFamily: headingFont,
+                    fontSize: 38,
+                    fontWeight: 700,
+                    color: "#FFFFFF",
+                    textTransform: "uppercase",
+                  }}
+                >
+                  {data.away_team || "BẮC NINH"}
+                </span>
+                {data.away_note ? (
+                  <span style={{ fontFamily: bodyFont, fontSize: 20, fontWeight: 700, color: "#94A3B8" }}>
+                    {data.away_note}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          </EditorialReveal>
+
+          {data.subline || card.headline ? (
+            <EditorialReveal delayFrames={8}>
+              <div
+                style={{
+                  textAlign: "center",
+                  fontFamily: bodyFont,
+                  fontSize: 24,
+                  fontWeight: 800,
+                  color: "#FFFFFF",
+                  borderTop: "1px solid rgba(255,255,255,0.12)",
+                  paddingTop: 12,
+                }}
+              >
+                {data.subline || card.headline}
+              </div>
+            </EditorialReveal>
+          ) : null}
+        </>
+      ) : cardType === "stat_duel" ? (
+        <>
+          <EditorialReveal delayFrames={0}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <TrendingUp size={24} color={accent} strokeWidth={2.6} />
+              <span
+                style={{
+                  fontFamily: bodyFont,
+                  fontSize: 21,
+                  fontWeight: 800,
+                  color: "#94A3B8",
+                  letterSpacing: "0.06em",
+                  textTransform: "uppercase",
+                }}
+              >
+                {data.eyebrow || card.headline}
+              </span>
+            </div>
+          </EditorialReveal>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            {/* Row 1 */}
+            <EditorialReveal delayFrames={4}>
+              <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                <ClubCrest
+                  src={resolveBadgeSrc(data.left_badge, badgeUrls)}
+                  label={data.left_label || "CAHN"}
+                  accentColor={accent}
+                  size={56}
+                />
+                <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+                    <span style={{ fontFamily: bodyFont, fontSize: 25, fontWeight: 800, color: "#FFFFFF" }}>
+                      {data.left_label || "CAHN"}
+                    </span>
+                    <AnimatedCounter
+                      target={typeof data.left_value === "number" ? data.left_value : 9}
+                      prefix={data.left_prefix || ""}
+                      suffix={data.left_suffix || ""}
+                      durationFrames={16}
+                      style={{ fontFamily: headingFont, fontSize: 42, fontWeight: 700, color: accent, lineHeight: 1 }}
+                    />
+                  </div>
+                  <AnimatedStatBar
+                    value={typeof data.left_value === "number" ? data.left_value : 9}
+                    maxValue={Math.max(1, Number(data.left_value ?? 9), Number(data.right_value ?? 12))}
+                    color={accent}
+                    delayFrames={4}
+                  />
+                </div>
+              </div>
+            </EditorialReveal>
+
+            {/* Row 2 */}
+            <EditorialReveal delayFrames={8}>
+              <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                <ClubCrest
+                  src={resolveBadgeSrc(data.right_badge, badgeUrls)}
+                  label={data.right_label || "NAM ĐỊNH"}
+                  accentColor="#FFFFFF"
+                  size={56}
+                />
+                <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+                    <span style={{ fontFamily: bodyFont, fontSize: 25, fontWeight: 800, color: "#FFFFFF" }}>
+                      {data.right_label || "NAM ĐỊNH"}
+                    </span>
+                    <AnimatedCounter
+                      target={typeof data.right_value === "number" ? data.right_value : 12}
+                      prefix={data.right_prefix || ""}
+                      suffix={data.right_suffix || ""}
+                      durationFrames={16}
+                      delayFrames={4}
+                      style={{ fontFamily: headingFont, fontSize: 42, fontWeight: 700, color: "#FFFFFF", lineHeight: 1 }}
+                    />
+                  </div>
+                  <AnimatedStatBar
+                    value={typeof data.right_value === "number" ? data.right_value : 12}
+                    maxValue={Math.max(1, Number(data.left_value ?? 9), Number(data.right_value ?? 12))}
+                    color="rgba(255, 255, 255, 0.72)"
+                    delayFrames={8}
+                  />
+                </div>
+              </div>
+            </EditorialReveal>
+          </div>
+
+          {data.takeaway ? (
+            <EditorialReveal delayFrames={12}>
+              <div
+                style={{
+                  borderTop: "1px solid rgba(255,255,255,0.12)",
+                  paddingTop: 10,
+                  fontFamily: bodyFont,
+                  fontSize: 23,
+                  fontWeight: 800,
+                  color: accent,
+                  textAlign: "center",
+                  textTransform: "uppercase",
+                }}
+              >
+                {data.takeaway}
+              </div>
+            </EditorialReveal>
+          ) : null}
+        </>
+      ) : cardType === "score_verdict" ? (
+        <ScoreSlamCard
+          homeTeam={data.home_team || "CAHN"}
+          awayTeam={data.away_team || "BẮC NINH"}
+          homeScore={typeof data.home_score === "number" ? data.home_score : 3}
+          awayScore={typeof data.away_score === "number" ? data.away_score : 1}
+          homeBadge={resolveBadgeSrc(data.home_badge, badgeUrls)}
+          awayBadge={resolveBadgeSrc(data.away_badge, badgeUrls)}
+          accentColor={accent}
+          verdict={data.verdict || card.headline}
+          headingFont={headingFont}
+          bodyFont={bodyFont}
+        />
+      ) : (
+        /* trap_callout: massive centered stat/figure + sharp insight */
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: 10 }}>
+          <EditorialReveal delayFrames={0}>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+              {data.accent_tone === "green" ? (
+                <Target size={26} color={accent} strokeWidth={2.6} />
+              ) : (
+                <AlertTriangle size={26} color={accent} strokeWidth={2.6} />
+              )}
+              <span
+                style={{
+                  fontFamily: bodyFont,
+                  fontSize: 21,
+                  fontWeight: 800,
+                  color: "#94A3B8",
+                  letterSpacing: "0.08em",
+                  textTransform: "uppercase",
+                }}
+              >
+                {data.eyebrow || card.headline}
+              </span>
+            </div>
+          </EditorialReveal>
+
+          <EditorialReveal delayFrames={4}>
+            <div
+              style={{
+                fontFamily: headingFont,
+                fontSize: 108,
+                fontWeight: 700,
+                lineHeight: 0.96,
+                color: accent,
+                letterSpacing: "0.01em",
+                textTransform: "uppercase",
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              {typeof data.big_number === "number" ? (
+                <AnimatedCounter
+                  target={data.big_number}
+                  prefix={data.big_prefix || ""}
+                  suffix={data.big_suffix || ""}
+                  durationFrames={16}
+                />
+              ) : (
+                data.big_text || card.headline
+              )}
+            </div>
+          </EditorialReveal>
+
+          {data.subline ? (
+            <EditorialReveal delayFrames={8}>
+              <div
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 8,
+                  fontFamily: bodyFont,
+                  fontSize: 25,
+                  fontWeight: 800,
+                  color: "#FFFFFF",
+                  lineHeight: 1.24,
+                }}
+              >
+                <ShieldAlert size={22} color="#94A3B8" strokeWidth={2.4} style={{ flexShrink: 0 }} />
+                <span>{data.subline}</span>
+              </div>
+            </EditorialReveal>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+};
+
+/* ===========================
+ * PER-SCENE RENDERER (No <Loop>, snappy 4-frame micro-entrance)
+ * =========================== */
+
+const SceneLayer: React.FC<{
+  card: SceneCardMeta;
+  badgeUrls?: Record<string, string>;
+  headingFont: string;
+  bodyFont: string;
+}> = ({ card, badgeUrls, headingFont, bodyFont }) => {
   const frame = useCurrentFrame();
-  const slowZoom = interpolate(frame, [0, Math.max(1, durationInFrames)], [1.0, 1.045], {
+  // Crisp 4-frame micro-entrance scale (1.04 -> 1.0) with zero overlap
+  const microScale = interpolate(frame, [0, 4], [1.04, 1.0], {
+    extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
-
-  const clipFrames = Math.max(
-    fps * 2,
-    Math.round(((card.clip_seconds && card.clip_seconds > 1 ? card.clip_seconds : 4.0) - 0.1) * fps)
-  );
+  const isCenterData = card.visual_mode === "center_data";
 
   return (
     <AbsoluteFill style={{ backgroundColor: "#080C12", overflow: "hidden" }}>
       {card.asset_type === "footage" && card.media_src ? (
-        <Loop durationInFrames={clipFrames}>
-          <OffthreadVideo
-            src={card.media_src}
-            muted
-            style={{
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-              transform: `scale(${slowZoom})`,
-            }}
-          />
-        </Loop>
+        <OffthreadVideo
+          src={card.media_src}
+          muted
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            transform: `scale(${microScale})`,
+            filter: isCenterData ? "blur(12px) brightness(0.30)" : "contrast(1.04) saturate(1.04)",
+          }}
+        />
       ) : card.asset_type === "image" && card.media_src ? (
         <Img
           src={card.media_src}
@@ -287,465 +561,34 @@ const FootageBackdrop: React.FC<{
             width: "100%",
             height: "100%",
             objectFit: "cover",
-            transform: `scale(${slowZoom})`,
+            transform: `scale(${microScale})`,
+            filter: isCenterData ? "blur(12px) brightness(0.30)" : "none",
           }}
         />
       ) : null}
 
-      {/* Light, clean vignette only at top/bottom edges so center pitch & players stay crisp and bright */}
+      {/* Bottom subtitle scrim only (keeps 100% of upper/middle football action unobstructed in action mode) */}
       <AbsoluteFill
         style={{
           backgroundImage:
-            "linear-gradient(180deg, rgba(6,10,16,0.46) 0%, rgba(6,10,16,0.10) 28%, rgba(6,10,16,0.06) 56%, rgba(6,10,16,0.68) 84%, rgba(6,10,16,0.84) 100%)",
+            "linear-gradient(180deg, rgba(8,12,18,0.0) 0%, rgba(8,12,18,0.0) 58%, rgba(8,12,18,0.72) 82%, rgba(8,12,18,0.88) 100%)",
         }}
       />
+
+      {isCenterData ? (
+        <CenterDataCard
+          card={card}
+          badgeUrls={badgeUrls}
+          headingFont={headingFont}
+          bodyFont={bodyFont}
+        />
+      ) : null}
     </AbsoluteFill>
   );
 };
 
 /* ===========================
- * LAYER 1: MINIMALIST COMPACT OVERLAY AT top: 195px (<= 20% height)
- * =========================== */
-
-const CompactOverlayShell: React.FC<{
-  accentColor: string;
-  theme: ResolvedTheme;
-  children: React.ReactNode;
-}> = ({ accentColor, theme, children }) => {
-  const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
-  const enter = spring({
-    frame,
-    fps,
-    config: { damping: 200, stiffness: 280, mass: 0.65 },
-  });
-  const translateY = interpolate(enter, [0, 1], [8, 0]);
-  const opacity = interpolate(frame, [0, Math.max(1, Math.round(fps * 0.1))], [0.92, 1], {
-    extrapolateRight: "clamp",
-  });
-
-  return (
-    <div
-      style={{
-        width: "100%",
-        maxHeight: 370,
-        overflow: "hidden",
-        backgroundColor: theme.overlayBg,
-        backdropFilter: "blur(6px)",
-        WebkitBackdropFilter: "blur(6px)",
-        border: `1px solid ${theme.border}`,
-        borderTop: `4px solid ${accentColor}`,
-        borderRadius: 8,
-        padding: "16px 22px",
-        display: "flex",
-        flexDirection: "column",
-        gap: 10,
-        opacity,
-        transform: `translateY(${translateY}px)`,
-      }}
-    >
-      {children}
-    </div>
-  );
-};
-
-const MatchupPillOverlay: React.FC<{
-  headline: string;
-  data: DisplayData;
-  theme: ResolvedTheme;
-}> = ({ headline, data, theme }) => {
-  const home = data.home_team || "CAHN";
-  const away = data.away_team || "BẮC NINH";
-  const badge = data.badge || headline;
-
-  return (
-    <CompactOverlayShell accentColor={theme.accent} theme={theme}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-        <span
-          style={{
-            backgroundColor: theme.accent,
-            color: "#FFFFFF",
-            fontFamily: theme.bodyFont,
-            fontSize: 18,
-            fontWeight: 800,
-            padding: "3px 10px",
-            borderRadius: 4,
-            letterSpacing: "0.05em",
-            textTransform: "uppercase",
-          }}
-        >
-          {data.league || "V-LEAGUE · ĐÁ BÙ V8"}
-        </span>
-        {data.venue ? (
-          <span
-            style={{
-              fontFamily: theme.bodyFont,
-              fontSize: 19,
-              fontWeight: 700,
-              color: theme.secondaryText,
-            }}
-          >
-            {data.venue}
-          </span>
-        ) : null}
-      </div>
-
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-        <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
-          <span
-            style={{
-              fontFamily: theme.headingFont,
-              fontSize: 46,
-              fontWeight: 700,
-              color: "#FFFFFF",
-              lineHeight: 1,
-              textTransform: "uppercase",
-            }}
-          >
-            {home}
-          </span>
-          {data.home_note ? (
-            <span style={{ fontFamily: theme.bodyFont, fontSize: 20, fontWeight: 800, color: theme.gold }}>
-              {data.home_note}
-            </span>
-          ) : null}
-        </div>
-
-        <span
-          style={{
-            fontFamily: theme.headingFont,
-            fontSize: 26,
-            fontWeight: 700,
-            color: theme.accent,
-            padding: "2px 10px",
-            backgroundColor: theme.pillBg,
-            borderRadius: 4,
-          }}
-        >
-          VS
-        </span>
-
-        <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
-          {data.away_note ? (
-            <span style={{ fontFamily: theme.bodyFont, fontSize: 20, fontWeight: 700, color: theme.secondaryText }}>
-              {data.away_note}
-            </span>
-          ) : null}
-          <span
-            style={{
-              fontFamily: theme.headingFont,
-              fontSize: 46,
-              fontWeight: 700,
-              color: "#FFFFFF",
-              lineHeight: 1,
-              textTransform: "uppercase",
-            }}
-          >
-            {away}
-          </span>
-        </div>
-      </div>
-
-      {badge ? (
-        <div
-          style={{
-            backgroundColor: "rgba(230, 57, 70, 0.22)",
-            borderLeft: `4px solid ${theme.gold}`,
-            padding: "6px 14px",
-            fontFamily: theme.bodyFont,
-            fontSize: 23,
-            fontWeight: 800,
-            color: theme.gold,
-            textTransform: "uppercase",
-          }}
-        >
-          {badge}
-        </div>
-      ) : null}
-    </CompactOverlayShell>
-  );
-};
-
-const StatStripOverlay: React.FC<{
-  headline: string;
-  data: DisplayData;
-  theme: ResolvedTheme;
-}> = ({ headline, data, theme }) => {
-  const metrics = Array.isArray(data.metrics) ? data.metrics.slice(0, 3) : [];
-
-  return (
-    <CompactOverlayShell accentColor={theme.gold} theme={theme}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-        <span
-          style={{
-            fontFamily: theme.bodyFont,
-            fontSize: 20,
-            fontWeight: 800,
-            color: theme.gold,
-            letterSpacing: "0.04em",
-            textTransform: "uppercase",
-          }}
-        >
-          {data.eyebrow || headline}
-        </span>
-      </div>
-
-      {metrics.length > 0 ? (
-        <div style={{ display: "flex", gap: 10, width: "100%" }}>
-          {metrics.map((m, idx) => {
-            const valColor =
-              m.highlight === "gold"
-                ? theme.gold
-                : m.highlight === "crimson"
-                  ? "#FF6B78"
-                  : "#FFFFFF";
-            return (
-              <div
-                key={`${m.label}-${idx}`}
-                style={{
-                  flex: 1,
-                  backgroundColor: theme.pillBg,
-                  border: `1px solid ${theme.border}`,
-                  borderRadius: 6,
-                  padding: "10px 14px",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 2,
-                  fontVariantNumeric: "tabular-nums",
-                }}
-              >
-                <span
-                  style={{
-                    fontFamily: theme.bodyFont,
-                    fontSize: 18,
-                    fontWeight: 700,
-                    color: theme.secondaryText,
-                    textTransform: "uppercase",
-                  }}
-                >
-                  {m.label}
-                </span>
-                <span
-                  style={{
-                    fontFamily: theme.headingFont,
-                    fontSize: 36,
-                    fontWeight: 700,
-                    color: valColor,
-                    lineHeight: 1.05,
-                  }}
-                >
-                  {m.value}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      ) : null}
-
-      {data.takeaway ? (
-        <div
-          style={{
-            fontFamily: theme.bodyFont,
-            fontSize: 23,
-            fontWeight: 800,
-            color: "#FFFFFF",
-          }}
-        >
-          {data.takeaway}
-        </div>
-      ) : null}
-    </CompactOverlayShell>
-  );
-};
-
-const KeyFactorOverlay: React.FC<{
-  headline: string;
-  data: DisplayData;
-  theme: ResolvedTheme;
-}> = ({ headline, data, theme }) => {
-  const items = Array.isArray(data.items) ? data.items.slice(0, 3) : [];
-
-  return (
-    <CompactOverlayShell accentColor={theme.accent} theme={theme}>
-      <div
-        style={{
-          fontFamily: theme.headingFont,
-          fontSize: 32,
-          fontWeight: 700,
-          color: theme.gold,
-          letterSpacing: "0.03em",
-          textTransform: "uppercase",
-          lineHeight: 1.08,
-        }}
-      >
-        {data.title || headline}
-      </div>
-
-      <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-        {items.map((item, idx) => (
-          <div
-            key={`${idx}-${item}`}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 10,
-              fontFamily: theme.bodyFont,
-              fontSize: 23,
-              fontWeight: 700,
-              color: "#FFFFFF",
-              lineHeight: 1.22,
-            }}
-          >
-            <span
-              style={{
-                width: 8,
-                height: 8,
-                borderRadius: 2,
-                backgroundColor: idx === 0 ? theme.accent : theme.gold,
-                flexShrink: 0,
-              }}
-            />
-            <span>{item}</span>
-          </div>
-        ))}
-      </div>
-    </CompactOverlayShell>
-  );
-};
-
-const ScoreStampOverlay: React.FC<{
-  headline: string;
-  data: DisplayData;
-  theme: ResolvedTheme;
-}> = ({ headline, data, theme }) => {
-  const home = data.home_team || "CAHN";
-  const away = data.away_team || "BẮC NINH";
-  const hs = data.home_score ?? 3;
-  const as = data.away_score ?? 1;
-
-  return (
-    <CompactOverlayShell accentColor={theme.gold} theme={theme}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 14,
-        }}
-      >
-        <span
-          style={{
-            flex: 1,
-            fontFamily: theme.headingFont,
-            fontSize: 40,
-            fontWeight: 700,
-            color: "#FFFFFF",
-            textTransform: "uppercase",
-            textAlign: "right",
-          }}
-        >
-          {home}
-        </span>
-
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 14,
-            backgroundColor: "rgba(6, 9, 14, 0.85)",
-            border: `2px solid ${theme.gold}`,
-            borderRadius: 6,
-            padding: "4px 22px",
-            fontVariantNumeric: "tabular-nums",
-          }}
-        >
-          <span style={{ fontFamily: theme.headingFont, fontSize: 68, fontWeight: 700, color: "#FFFFFF", lineHeight: 1 }}>
-            {hs}
-          </span>
-          <span style={{ fontFamily: theme.headingFont, fontSize: 44, fontWeight: 700, color: theme.accent, lineHeight: 1 }}>
-            -
-          </span>
-          <span style={{ fontFamily: theme.headingFont, fontSize: 68, fontWeight: 700, color: theme.gold, lineHeight: 1 }}>
-            {as}
-          </span>
-        </div>
-
-        <span
-          style={{
-            flex: 1,
-            fontFamily: theme.headingFont,
-            fontSize: 40,
-            fontWeight: 700,
-            color: "#FFFFFF",
-            textTransform: "uppercase",
-            textAlign: "left",
-          }}
-        >
-          {away}
-        </span>
-      </div>
-
-      {data.verdict || headline ? (
-        <div
-          style={{
-            textAlign: "center",
-            fontFamily: theme.bodyFont,
-            fontSize: 22,
-            fontWeight: 800,
-            color: theme.gold,
-            textTransform: "uppercase",
-            letterSpacing: "0.03em",
-          }}
-        >
-          {data.verdict || headline}
-        </div>
-      ) : null}
-    </CompactOverlayShell>
-  );
-};
-
-const DataOverlayRouter: React.FC<{
-  card: SceneCardMeta;
-  theme: ResolvedTheme;
-}> = ({ card, theme }) => {
-  const data = (card.display_data ?? {}) as DisplayData;
-  const headline = (card.headline || "").trim();
-  const ctype = data.card_type;
-
-  if (ctype === "matchup_pill") {
-    return <MatchupPillOverlay headline={headline} data={data} theme={theme} />;
-  }
-  if (ctype === "stat_strip") {
-    return <StatStripOverlay headline={headline} data={data} theme={theme} />;
-  }
-  if (ctype === "key_factor") {
-    return <KeyFactorOverlay headline={headline} data={data} theme={theme} />;
-  }
-  if (ctype === "score_stamp") {
-    return <ScoreStampOverlay headline={headline} data={data} theme={theme} />;
-  }
-
-  if (!headline) return null;
-  return (
-    <CompactOverlayShell accentColor={theme.accent} theme={theme}>
-      <div
-        style={{
-          fontFamily: theme.headingFont,
-          fontSize: 34,
-          fontWeight: 700,
-          color: "#FFFFFF",
-          textTransform: "uppercase",
-          textAlign: "center",
-        }}
-      >
-        {headline}
-      </div>
-    </CompactOverlayShell>
-  );
-};
-
-/* ===========================
- * MAIN COMPOSITION (v1.2)
+ * MAIN COMPOSITION
  * =========================== */
 
 export const EditorialFootball: React.FC<AutoVideoProps> = ({
@@ -753,33 +596,35 @@ export const EditorialFootball: React.FC<AutoVideoProps> = ({
   brandDna,
   sceneCards,
   fontUrls,
+  badgeUrls,
   alignmentWords,
 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
-  const theme = resolveTheme(brandDna);
   const fontFaceCss = buildFontFaceCss(fontUrls);
+  const headingFont = `"${brandDna.typography?.heading_font || "Oswald"}", "Oswald", "Be Vietnam Pro", sans-serif`;
+  const bodyFont = `"${brandDna.typography?.body_font || "Be Vietnam Pro"}", "Be Vietnam Pro", sans-serif`;
+  const subtitleFont = `"${brandDna.typography?.subtitle_font || "Be Vietnam Pro"}", "Be Vietnam Pro", sans-serif`;
   const currentSec = frame / fps;
 
   const karaokeBeats = useMemo(
-    () => buildKaraokeBeats(alignmentWords, timeline.subtitles, fps, timeline.total_frames),
-    [alignmentWords, timeline.subtitles, fps, timeline.total_frames]
+    () => buildSyncedKaraokeBeats(timeline.subtitles, alignmentWords, fps, timeline.total_frames),
+    [timeline.subtitles, alignmentWords, fps, timeline.total_frames]
   );
 
   const activeBeat = useMemo(() => {
-    const exact = karaokeBeats.find(
-      (b) => currentSec >= b.startSec - 0.03 && currentSec <= b.endSec + 0.08
-    );
+    const exact = karaokeBeats.find((b) => frame >= b.startFrame && frame < b.endFrame);
     if (exact) return exact;
+    // Hold gently across tiny natural inter-clause breaths (<= 10 frames)
     return karaokeBeats.find(
       (b, idx) =>
-        currentSec > b.endSec &&
+        frame >= b.endFrame &&
         idx < karaokeBeats.length - 1 &&
-        currentSec < karaokeBeats[idx + 1].startSec &&
-        karaokeBeats[idx + 1].startSec - b.endSec <= 0.4
+        frame < karaokeBeats[idx + 1].startFrame &&
+        karaokeBeats[idx + 1].startFrame - b.endFrame <= 10
     );
-  }, [karaokeBeats, currentSec]);
+  }, [karaokeBeats, frame]);
 
   const activeWordIdx = useMemo(() => {
     if (!activeBeat || activeBeat.words.length === 0) return -1;
@@ -797,14 +642,14 @@ export const EditorialFootball: React.FC<AutoVideoProps> = ({
   }, [activeBeat, currentSec]);
 
   return (
-    <AbsoluteFill style={{ backgroundColor: theme.bg, overflow: "hidden" }}>
+    <AbsoluteFill style={{ backgroundColor: "#080C12", overflow: "hidden" }}>
       {fontFaceCss ? <style>{fontFaceCss}</style> : null}
 
-      {/* LAYER 0 & LAYER 1: Fast-paced close-up footage + compact top:195px translucent overlay */}
       {timeline.scenes.map((scene) => {
         const card: SceneCardMeta = sceneCards[scene.scene_id] ?? {
           scene_id: scene.scene_id,
           asset_type: "motion_card",
+          visual_mode: "action",
           headline: "",
           body_hint: "",
         };
@@ -816,35 +661,24 @@ export const EditorialFootball: React.FC<AutoVideoProps> = ({
             durationInFrames={scene.duration_frames}
             premountFor={Math.min(fps, 12)}
           >
-            <FootageBackdrop
+            <SceneLayer
               card={card}
-              durationInFrames={scene.duration_frames}
-              fps={fps}
+              badgeUrls={badgeUrls}
+              headingFont={headingFont}
+              bodyFont={bodyFont}
             />
-
-            <div
-              style={{
-                position: "absolute",
-                top: 195,
-                left: 52,
-                right: 52,
-                zIndex: 20,
-              }}
-            >
-              <DataOverlayRouter card={card} theme={theme} />
-            </div>
           </Sequence>
         );
       })}
 
-      {/* LAYER 2: Borderless Centered Karaoke Subtitles (5-7 words/beat, 58px ExtraBold, thick stroke + shadow) */}
+      {/* Borderless Centered Karaoke Subtitles (bottom: 340px, left: 60px, right: 60px, 56px ExtraBold) */}
       {activeBeat && activeBeat.words.length > 0 ? (
         <div
           style={{
             position: "absolute",
-            left: 64,
-            right: 64,
-            bottom: 350,
+            left: 60,
+            right: 60,
+            bottom: 340,
             zIndex: 40,
             display: "flex",
             justifyContent: "center",
@@ -853,16 +687,16 @@ export const EditorialFootball: React.FC<AutoVideoProps> = ({
         >
           <div
             style={{
-              maxWidth: 920,
+              maxWidth: 940,
               textAlign: "center",
-              fontFamily: theme.subtitleFont,
-              fontSize: 58,
+              fontFamily: subtitleFont,
+              fontSize: 56,
               fontWeight: 800,
               lineHeight: 1.24,
               color: "#FFFFFF",
-              WebkitTextStroke: "3px #0A0D12",
+              WebkitTextStroke: "3px #090C12",
               paintOrder: "stroke fill",
-              textShadow: "0 4px 14px rgba(0,0,0,0.92), 0 2px 4px rgba(0,0,0,0.96)",
+              textShadow: "0 5px 16px rgba(0, 0, 0, 0.96), 0 2px 4px rgba(0, 0, 0, 0.98)",
               fontVariantNumeric: "tabular-nums",
             }}
           >
@@ -870,11 +704,7 @@ export const EditorialFootball: React.FC<AutoVideoProps> = ({
               const isCurrent = idx === activeWordIdx;
               return (
                 <React.Fragment key={`${w.start}-${idx}`}>
-                  <span
-                    style={{
-                      color: isCurrent ? "#FFD43B" : "#FFFFFF",
-                    }}
-                  >
+                  <span style={{ color: isCurrent ? "#FACC15" : "#FFFFFF" }}>
                     {w.word}
                   </span>
                   {idx < activeBeat.words.length - 1 ? " " : ""}

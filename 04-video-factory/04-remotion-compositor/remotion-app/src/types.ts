@@ -57,6 +57,8 @@ export type BrandDnaData = {
 export type SceneCardMeta = {
   scene_id: string;
   asset_type: "motion_card" | "image" | "footage";
+  visual_mode?: "action" | "center_data";
+  is_verdict?: boolean;
   headline: string;
   body_hint: string;
   media_src?: string;
@@ -71,8 +73,16 @@ export type FontFaceEntry = {
 
 export type CoverData = {
   league?: string;
-  matchup: string;
+  matchup?: string;
+  home_team?: string;
+  away_team?: string;
+  home_badge?: string;
+  away_badge?: string;
+  home_color?: string;
+  away_color?: string;
   headline?: string;
+  headline_top?: string;
+  headline_accent?: string;
   subhead?: string;
 };
 
@@ -81,6 +91,7 @@ export type AutoVideoProps = {
   brandDna: BrandDnaData;
   sceneCards: Record<string, SceneCardMeta>;
   fontUrls?: FontFaceEntry[];
+  badgeUrls?: Record<string, string>;
   alignmentWords?: WordTimingEntry[];
   thumbnailText?: string;
   coverImageSrc?: string;

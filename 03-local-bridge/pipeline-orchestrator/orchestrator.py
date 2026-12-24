@@ -47,6 +47,7 @@ from models import (  # noqa: E402
     TopicBrief,
 )
 from packager import run_finishing_stage  # noqa: E402
+from qa_validator import check_clean_package, run_qa_validation  # noqa: E402
 from render_runner import run_remotion_stage  # noqa: E402
 from script_gate import evaluate_script  # noqa: E402
 
@@ -222,7 +223,18 @@ def run_pipeline(
                 TimelineDocument.model_validate(json.loads(tl_file.read_text(encoding="utf-8")))
                 stage_rec["outputs"] = res
             elif stage == "05_finishing":
+                qa_rep_path = episode_dir / "qa_report.json"
+                if qa_rep_path.is_file():
+                    qa_rep = json.loads(qa_rep_path.read_text(encoding="utf-8"))
+                    if qa_rep.get("status") != "PASSED":
+                        raise RuntimeError(
+                            f"Blocked Stage 05_finishing: qa_report.json status={qa_rep.get('status')} "
+                            f"(failed={qa_rep.get('failed_gates')})"
+                        )
                 res = run_finishing_stage(episode_dir)
+                pkg_check = check_clean_package(episode_dir)
+                if not pkg_check["passed"]:
+                    raise RuntimeError("Stage 05 clean package QA FAILED: " + "; ".join(pkg_check["issues"]))
                 audit_file = Path(res["audit_log_json"])
                 AuditLogDocument.model_validate(json.loads(audit_file.read_text(encoding="utf-8")))
                 stage_rec["outputs"] = res
