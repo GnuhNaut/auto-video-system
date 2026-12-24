@@ -3,18 +3,25 @@
 
 Builds timeline.json, captures 4 QA frames (0s, 3s, mid, end) into `qa_frames/`,
 and renders `assets/raw_video.mp4` via either:
-- `remotion`: `npx remotion still` + `npx remotion render`
-- `ffmpeg-fallback`: flat Brand-DNA video rendered directly with FFmpeg (ideal for fast CI/pytest)
+- `remotion`: serves episode assets & local fonts over a temporary local HTTP server
+  (`127.0.0.1:<ephemeral_port>`) so Chromium never blocks `file:///`, then invokes
+  `npx remotion still` + `npx remotion render`, closing the server in `finally`.
+- `ffmpeg-fallback`: flat Brand-DNA video rendered directly with FFmpeg (ideal for fast CI/pytest).
 """
 
 from __future__ import annotations
 
 import argparse
+import functools
+import http.server
 import json
+import mimetypes
 import os
 import shutil
 import subprocess
 import sys
+import threading
+import urllib.parse
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +36,109 @@ for p in (str(HERE), str(ASSET_DIR)):
 
 from asset_factory import load_brand_dna  # noqa: E402
 from timeline_builder import build_timeline  # noqa: E402
+
+FONT_EXTENSIONS = {".ttf", ".otf", ".woff2"}
+
+
+class _ReadOnlyAssetHandler(http.server.BaseHTTPRequestHandler):
+    """Minimal read-only HTTP handler serving /assets/<file> and /fonts/<file>."""
+
+    assets_dir: Path
+    fonts_dir: Path
+
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+        return  # Keep console clean during renders
+
+    def _resolve_target(self) -> Path | None:
+        parsed = urllib.parse.urlparse(self.path)
+        req_path = urllib.parse.unquote(parsed.path)
+        if req_path.startswith("/assets/"):
+            rel = req_path[len("/assets/") :]
+            base = self.assets_dir.resolve()
+        elif req_path.startswith("/fonts/"):
+            rel = req_path[len("/fonts/") :]
+            base = self.fonts_dir.resolve()
+        else:
+            return None
+
+        # Reject path traversal or nested segments outside the served root
+        if not rel or "/" in rel or "\\" in rel or rel in {".", ".."}:
+            return None
+        candidate = (base / rel).resolve()
+        try:
+            candidate.relative_to(base)
+        except ValueError:
+            return None
+        return candidate if candidate.is_file() else None
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        target = self._resolve_target()
+        if not target:
+            self.send_error(404, "Not Found")
+            return
+        ctype, _ = mimetypes.guess_type(str(target))
+        self.send_response(200)
+        self.send_header("Content-Type", ctype or "application/octet-stream")
+        self.send_header("Content-Length", str(target.stat().st_size))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+
+    def do_GET(self) -> None:  # noqa: N802
+        target = self._resolve_target()
+        if not target:
+            self.send_error(404, "Not Found")
+            return
+        data = target.read_bytes()
+        ctype, _ = mimetypes.guess_type(str(target))
+        self.send_response(200)
+        self.send_header("Content-Type", ctype or "application/octet-stream")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(data)
+
+
+class LocalAssetServer:
+    """Context-managed daemon ThreadingHTTPServer bound to 127.0.0.1:0."""
+
+    def __init__(self, assets_dir: Path, fonts_dir: Path) -> None:
+        self.assets_dir = assets_dir.resolve()
+        self.fonts_dir = fonts_dir.resolve()
+        self._server: http.server.ThreadingHTTPServer | None = None
+        self._thread: threading.Thread | None = None
+        self.base_url: str = ""
+
+    def start(self) -> str:
+        handler_cls = type(
+            "BoundAssetHandler",
+            (_ReadOnlyAssetHandler,),
+            {"assets_dir": self.assets_dir, "fonts_dir": self.fonts_dir},
+        )
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+        server.daemon_threads = True
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self._server = server
+        self._thread = thread
+        self.base_url = f"http://127.0.0.1:{port}"
+        return self.base_url
+
+    def stop(self) -> None:
+        if self._server is not None:
+            self._server.shutdown()
+            self._server.server_close()
+            self._server = None
+        if self._thread is not None:
+            self._thread.join(timeout=3.0)
+            self._thread = None
+
+    def __enter__(self) -> "LocalAssetServer":
+        self.start()
+        return self
+
+    def __exit__(self, *_exc: Any) -> None:
+        self.stop()
 
 
 def _compute_qa_frames(total_frames: int, fps: int) -> list[tuple[str, int]]:
@@ -45,7 +155,29 @@ def _compute_qa_frames(total_frames: int, fps: int) -> list[tuple[str, int]]:
     ]
 
 
-def _write_remotion_props(episode_dir: Path, timeline_dict: dict[str, Any], brand_dna: dict[str, Any]) -> Path:
+def _discover_font_urls(fonts_dir: Path, asset_base_url: str | None) -> list[dict[str, str]]:
+    if not asset_base_url or not fonts_dir.is_dir():
+        return []
+    out: list[dict[str, str]] = []
+    for entry in sorted(fonts_dir.iterdir()):
+        if entry.is_file() and entry.suffix.lower() in FONT_EXTENSIONS:
+            out.append(
+                {
+                    "family": entry.stem,
+                    "url": f"{asset_base_url}/fonts/{urllib.parse.quote(entry.name)}",
+                }
+            )
+    return out
+
+
+def _write_remotion_props(
+    episode_dir: Path,
+    timeline_dict: dict[str, Any],
+    brand_dna: dict[str, Any],
+    *,
+    asset_base_url: str | None = None,
+    fonts_dir: Path | None = None,
+) -> Path:
     manifest = json.loads((episode_dir / "assets_manifest.json").read_text(encoding="utf-8"))
     scene_cards: dict[str, Any] = {}
     for scene_id, item in manifest.get("scenes", {}).items():
@@ -60,18 +192,30 @@ def _write_remotion_props(episode_dir: Path, timeline_dict: dict[str, Any], bran
                 "body_hint": card_data.get("body_hint", ""),
             }
         else:
+            if asset_base_url and a_path.is_file():
+                media_src = f"{asset_base_url}/assets/{urllib.parse.quote(a_path.name)}"
+            else:
+                media_src = str(a_path)
             scene_cards[scene_id] = {
                 "scene_id": scene_id,
                 "asset_type": a_type,
                 "headline": item.get("metadata", {}).get("headline", ""),
                 "body_hint": "",
-                "media_src": a_path.resolve().as_uri() if a_path.is_file() else str(a_path),
+                "media_src": media_src,
             }
 
+    resolved_fonts = fonts_dir or (PROJECT_ROOT / "_runtime" / "media-library" / "fonts")
+    font_urls = _discover_font_urls(resolved_fonts, asset_base_url)
+
+    props_payload: dict[str, Any] = {
+        "timeline": timeline_dict,
+        "brandDna": brand_dna,
+        "sceneCards": scene_cards,
+        "fontUrls": font_urls,
+    }
     props_path = episode_dir / "remotion_props.json"
     props_path.write_text(
-        json.dumps({"timeline": timeline_dict, "brandDna": brand_dna, "sceneCards": scene_cards}, indent=2, ensure_ascii=False)
-        + "\n",
+        json.dumps(props_payload, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
     return props_path
@@ -103,9 +247,17 @@ def _render_via_remotion(
             f"--frame={frame_num}",
             f"--props={props_path}",
         ]
-        proc = subprocess.run(cmd, cwd=str(REMOTION_APP_DIR), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+        proc = subprocess.run(
+            cmd,
+            cwd=str(REMOTION_APP_DIR),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=240,
+        )
         if proc.returncode != 0:
-            raise RuntimeError(f"remotion still failed on frame {frame_num}: {(proc.stderr or proc.stdout).strip()[:400]}")
+            raise RuntimeError(f"remotion still failed on frame {frame_num}: {(proc.stderr or proc.stdout).strip()[:500]}")
         captured.append(str(out_png))
 
     raw_video.parent.mkdir(parents=True, exist_ok=True)
@@ -118,9 +270,17 @@ def _render_via_remotion(
         str(raw_video),
         f"--props={props_path}",
     ]
-    proc = subprocess.run(render_cmd, cwd=str(REMOTION_APP_DIR), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+    proc = subprocess.run(
+        render_cmd,
+        cwd=str(REMOTION_APP_DIR),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=600,
+    )
     if proc.returncode != 0:
-        raise RuntimeError(f"remotion render failed: {(proc.stderr or proc.stdout).strip()[:400]}")
+        raise RuntimeError(f"remotion render failed: {(proc.stderr or proc.stdout).strip()[:500]}")
     return captured
 
 
@@ -146,7 +306,6 @@ def _render_via_ffmpeg_fallback(
     accent_hex = str(palette.get("accent", "#E85D2A")).lstrip("#")
 
     raw_video.parent.mkdir(parents=True, exist_ok=True)
-    # Render crisp flat Brand-DNA canvas with an editorial accent bar at the bottom safe zone
     bar_h = max(8, int(height * 0.01))
     bar_y = int(height * 0.88)
     vf = f"drawbox=x=0:y={bar_y}:w={width}:h={bar_h}:color=0x{accent_hex}:t=fill"
@@ -214,14 +373,32 @@ def run_remotion_stage(
 
     script_data = json.loads((episode_dir / "script.json").read_text(encoding="utf-8"))
     brand_dna = load_brand_dna(str(script_data["channel_id"]), project_root=project_root)
-    props_path = _write_remotion_props(episode_dir, timeline_dict, brand_dna)
-
     qa_frames = _compute_qa_frames(timeline.total_frames, timeline.fps)
     raw_video = episode_dir / "assets" / "raw_video.mp4"
+    fonts_dir = project_root / "_runtime" / "media-library" / "fonts"
 
     if render_mode == "remotion":
-        captured = _render_via_remotion(episode_dir, props_path, qa_frames, raw_video)
+        server = LocalAssetServer(episode_dir / "assets", fonts_dir)
+        base_url = server.start()
+        try:
+            props_path = _write_remotion_props(
+                episode_dir,
+                timeline_dict,
+                brand_dna,
+                asset_base_url=base_url,
+                fonts_dir=fonts_dir,
+            )
+            captured = _render_via_remotion(episode_dir, props_path, qa_frames, raw_video)
+        finally:
+            server.stop()
     elif render_mode == "ffmpeg-fallback":
+        props_path = _write_remotion_props(
+            episode_dir,
+            timeline_dict,
+            brand_dna,
+            asset_base_url=None,
+            fonts_dir=fonts_dir,
+        )
         captured = _render_via_ffmpeg_fallback(episode_dir, timeline_dict, brand_dna, qa_frames, raw_video)
     else:
         raise ValueError(f"Unsupported render_mode '{render_mode}'. Use 'remotion' or 'ffmpeg-fallback'.")

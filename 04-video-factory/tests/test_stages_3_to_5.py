@@ -6,7 +6,11 @@ import json
 import shutil
 import subprocess
 import sys
+import urllib.request
 from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 for rel in (
@@ -121,3 +125,123 @@ def test_stages_3_to_5_with_all_asset_routes_and_real_ffmpeg(tmp_path: Path) -> 
     meta = json.loads(Path(s5["metadata_json"]).read_text(encoding="utf-8"))
     assert 3 <= len(meta["hashtags"]) <= 5
     assert meta["metadata_stripped"] is True
+
+    # Verify no duplicate .srt in output/ (only <slug>.srt remains)
+    srt_files = list((ep_dir / "output").glob("*.srt"))
+    assert [p.name for p in srt_files] == ["bi-mat-hook-3-giay.srt"]
+
+
+def test_local_asset_server_and_remotion_props_no_file_uri(tmp_path: Path) -> None:
+    ep_dir = tmp_path / "ep_http"
+    assets_dir = ep_dir / "assets"
+    fonts_dir = tmp_path / "fonts"
+    assets_dir.mkdir(parents=True)
+    fonts_dir.mkdir(parents=True)
+
+    img = assets_dir / "s01.png"
+    asset_factory.write_flat_brand_png(img, width=64, height=64)
+    font = fonts_dir / "BeVietnamPro.ttf"
+    font.write_bytes(b"FAKE_TTF_DATA")
+
+    (ep_dir / "assets_manifest.json").write_text(
+        json.dumps(
+            {
+                "scenes": {
+                    "s01": {
+                        "scene_id": "s01",
+                        "asset_type": "image",
+                        "asset_path": str(img),
+                        "metadata": {"headline": "Test"},
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with render_runner.LocalAssetServer(assets_dir, fonts_dir) as srv:
+        assert srv.base_url.startswith("http://127.0.0.1:")
+        props_path = render_runner._write_remotion_props(
+            ep_dir,
+            {"fps": 30, "width": 1080, "height": 1920, "total_frames": 90, "audio_path": "", "scenes": [], "subtitles": [], "sfx_events": []},
+            {"channel_id": "ch_template_001"},
+            asset_base_url=srv.base_url,
+            fonts_dir=fonts_dir,
+        )
+        raw_text = props_path.read_text(encoding="utf-8")
+        assert "file:///" not in raw_text
+        props = json.loads(raw_text)
+        media_url = props["sceneCards"]["s01"]["media_src"]
+        assert media_url == f"{srv.base_url}/assets/s01.png"
+        assert props["fontUrls"] == [{"family": "BeVietnamPro", "url": f"{srv.base_url}/fonts/BeVietnamPro.ttf"}]
+
+        # Verify HTTP GET returns actual bytes for both /assets/ and /fonts/
+        with urllib.request.urlopen(media_url, timeout=5) as resp:
+            assert resp.status == 200
+            assert resp.read()[:8] == b"\x89PNG\r\n\x1a\n"
+        with urllib.request.urlopen(props["fontUrls"][0]["url"], timeout=5) as resp:
+            assert resp.status == 200
+            assert resp.read() == b"FAKE_TTF_DATA"
+
+
+def test_packager_mixes_real_sfx_and_filters_invalid_chapters(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 1. Verify _run_official_chapters returns [] when valid=False
+    fake_srt = tmp_path / "dummy.srt"
+    fake_srt.write_text("1\n00:00:00,000 --> 00:00:02,000\nHi\n", encoding="utf-8")
+    fake_proc = MagicMock()
+    fake_proc.returncode = 0
+    fake_proc.stdout = json.dumps({"valid": False, "chapters": [{"label": "0:00", "draft_title": "Bad"}]})
+    monkeypatch.setattr(packager.subprocess, "run", lambda *a, **kw: fake_proc)
+    assert packager._run_official_chapters(fake_srt) == []
+    monkeypatch.undo()
+
+    # 2. Verify real FFmpeg mux with sfx_events WAV file succeeds
+    ffmpeg_bin = shutil.which("ffmpeg")
+    assert ffmpeg_bin is not None
+    raw_vid = tmp_path / "raw.mp4"
+    voice_wav = tmp_path / "voice.wav"
+    sfx_wav = tmp_path / "pop.wav"
+    out_mp4 = tmp_path / "final_sfx.mp4"
+
+    subprocess.run(
+        [
+            ffmpeg_bin, "-y", "-hide_banner",
+            "-f", "lavfi", "-i", "color=c=0x121417:s=320x180:r=30:d=3",
+            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+            str(raw_vid),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [
+            ffmpeg_bin, "-y", "-hide_banner",
+            "-f", "lavfi", "-i", "sine=frequency=220:duration=3",
+            "-ar", "48000", "-ac", "2", str(voice_wav),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [
+            ffmpeg_bin, "-y", "-hide_banner",
+            "-f", "lavfi", "-i", "sine=frequency=880:duration=0.3",
+            "-ar", "48000", "-ac", "2", str(sfx_wav),
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+    codec = packager.mux_final_video(
+        raw_vid,
+        voice_wav,
+        out_mp4,
+        sfx_events=[{"sfx_tag": str(sfx_wav), "start_frame": 30, "volume_db": -6.0}],
+        fps=30,
+        prefer_nvenc=False,
+    )
+    assert codec == "libx264"
+    assert out_mp4.is_file() and out_mp4.stat().st_size > 0

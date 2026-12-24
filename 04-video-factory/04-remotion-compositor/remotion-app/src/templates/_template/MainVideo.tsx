@@ -9,7 +9,29 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from "remotion";
-import type { AutoVideoProps, BrandDnaData, SceneCardMeta } from "../../types";
+import type { AutoVideoProps, BrandDnaData, FontFaceEntry, SceneCardMeta } from "../../types";
+
+const VI_SAFE_FALLBACK = '"Be Vietnam Pro", "Inter", "Segoe UI", system-ui, sans-serif';
+
+function buildFontStack(primary: string | undefined): string {
+  const cleaned = (primary || "").trim();
+  if (!cleaned) {
+    return VI_SAFE_FALLBACK;
+  }
+  return `"${cleaned}", ${VI_SAFE_FALLBACK}`;
+}
+
+function buildFontFaceCss(fontUrls?: FontFaceEntry[]): string {
+  if (!fontUrls || fontUrls.length === 0) {
+    return "";
+  }
+  return fontUrls
+    .map(
+      (f) =>
+        `@font-face { font-family: "${f.family.replace(/"/g, "")}"; src: url("${f.url}"); font-display: block; }`
+    )
+    .join("\n");
+}
 
 type SceneViewProps = {
   card: SceneCardMeta;
@@ -67,7 +89,7 @@ const SceneView: React.FC<SceneViewProps> = ({ card, brandDna, isVertical }) => 
                 borderRadius: 8,
                 fontSize: isVertical ? 42 : 36,
                 fontWeight: 800,
-                fontFamily: brandDna.typography.heading_font,
+                fontFamily: buildFontStack(brandDna.typography.heading_font),
               }}
             >
               {card.headline}
@@ -147,7 +169,7 @@ const SceneView: React.FC<SceneViewProps> = ({ card, brandDna, isVertical }) => 
             lineHeight: 1.15,
             fontWeight: 800,
             color: palette.primary_text,
-            fontFamily: brandDna.typography.heading_font,
+            fontFamily: buildFontStack(brandDna.typography.heading_font),
             letterSpacing: "-0.02em",
           }}
         >
@@ -161,7 +183,7 @@ const SceneView: React.FC<SceneViewProps> = ({ card, brandDna, isVertical }) => 
               lineHeight: 1.4,
               fontWeight: 500,
               color: palette.secondary_text,
-              fontFamily: brandDna.typography.body_font,
+              fontFamily: buildFontStack(brandDna.typography.body_font),
             }}
           >
             {card.body_hint}
@@ -172,11 +194,17 @@ const SceneView: React.FC<SceneViewProps> = ({ card, brandDna, isVertical }) => 
   );
 };
 
-export const MainVideo: React.FC<AutoVideoProps> = ({ timeline, brandDna, sceneCards }) => {
+export const MainVideo: React.FC<AutoVideoProps> = ({
+  timeline,
+  brandDna,
+  sceneCards,
+  fontUrls,
+}) => {
   const frame = useCurrentFrame();
   const { width, height, fps } = useVideoConfig();
   const isVertical = height > width;
   const palette = brandDna.color_palette;
+  const fontFaceCss = buildFontFaceCss(fontUrls);
 
   const activeSubtitle = timeline.subtitles.find(
     (sub) => frame >= sub.start_frame && frame < sub.end_frame
@@ -184,6 +212,7 @@ export const MainVideo: React.FC<AutoVideoProps> = ({ timeline, brandDna, sceneC
 
   return (
     <AbsoluteFill style={{ backgroundColor: palette.background }}>
+      {fontFaceCss ? <style>{fontFaceCss}</style> : null}
       {timeline.scenes.map((scene) => {
         const card: SceneCardMeta = sceneCards[scene.scene_id] ?? {
           scene_id: scene.scene_id,
@@ -226,7 +255,7 @@ export const MainVideo: React.FC<AutoVideoProps> = ({ timeline, brandDna, sceneC
               fontWeight: 800,
               textAlign: "center",
               lineHeight: 1.25,
-              fontFamily: brandDna.typography.subtitle_font,
+              fontFamily: buildFontStack(brandDna.typography.subtitle_font),
             }}
           >
             {activeSubtitle.text}

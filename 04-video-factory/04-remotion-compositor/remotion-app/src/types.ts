@@ -56,8 +56,14 @@ export type SceneCardMeta = {
   media_src?: string;
 };
 
+export type FontFaceEntry = {
+  family: string;
+  url: string;
+};
+
 export type AutoVideoProps = {
   timeline: TimelineData;
   brandDna: BrandDnaData;
   sceneCards: Record<string, SceneCardMeta>;
+  fontUrls?: FontFaceEntry[];
 };

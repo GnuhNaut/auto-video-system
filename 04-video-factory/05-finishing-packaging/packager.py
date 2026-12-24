@@ -77,25 +77,61 @@ def _run_ffmpeg_mux(
     *,
     bgm_path: Path | None,
     duck_cfg: dict[str, Any],
+    sfx_events: list[dict[str, Any]] | None,
+    fps: int,
     video_codec: str,
 ) -> subprocess.CompletedProcess[str]:
     cmd: list[str] = [ffmpeg_bin, "-y", "-hide_banner", "-i", str(raw_video), "-i", str(voice_wav)]
 
     use_bgm = bgm_path is not None and bgm_path.is_file() and bool(duck_cfg.get("enabled", True))
+    next_input_idx = 2
+    bgm_idx: int | None = None
     if use_bgm:
         assert bgm_path is not None
         cmd.extend(["-stream_loop", "-1", "-i", str(bgm_path)])
-        bgm_base_db = float(duck_cfg.get("bgm_base_db", -22.0))
-        attack_ms = int(duck_cfg.get("attack_ms", 40))
-        release_ms = int(duck_cfg.get("release_ms", 250))
-        # Auto-ducking via sidechaincompress: voice (1:a) ducks BGM (2:a), then mixes cleanly
-        filter_complex = (
-            f"[2:a]volume={bgm_base_db}dB[bgm_lvl];"
-            f"[1:a]asplit=2[v_sc][v_mix];"
-            f"[bgm_lvl][v_sc]sidechaincompress=threshold=0.04:ratio=6:attack={attack_ms}:release={release_ms}[bgm_ducked];"
-            f"[v_mix][bgm_ducked]amix=inputs=2:duration=first:dropout_transition=2[aout]"
+        bgm_idx = next_input_idx
+        next_input_idx += 1
+
+    # Collect existing SFX audio files from timeline.sfx_events
+    valid_sfx: list[tuple[int, int, float]] = []
+    for ev in sfx_events or []:
+        sfx_path = Path(str(ev.get("sfx_tag", "")))
+        if sfx_path.is_file():
+            cmd.extend(["-i", str(sfx_path)])
+            start_frame = int(ev.get("start_frame", 0))
+            delay_ms = max(0, int(round((start_frame / float(max(1, fps))) * 1000)))
+            vol_db = float(ev.get("volume_db", -6.0))
+            valid_sfx.append((next_input_idx, delay_ms, vol_db))
+            next_input_idx += 1
+
+    if use_bgm or valid_sfx:
+        filter_parts: list[str] = []
+        mix_labels: list[str] = []
+
+        if use_bgm and bgm_idx is not None:
+            bgm_base_db = float(duck_cfg.get("bgm_base_db", -22.0))
+            attack_ms = int(duck_cfg.get("attack_ms", 40))
+            release_ms = int(duck_cfg.get("release_ms", 250))
+            filter_parts.append(f"[{bgm_idx}:a]volume={bgm_base_db}dB[bgm_lvl]")
+            filter_parts.append("[1:a]asplit=2[v_sc][v_mix]")
+            filter_parts.append(
+                f"[bgm_lvl][v_sc]sidechaincompress=threshold=0.04:ratio=6:attack={attack_ms}:release={release_ms}[bgm_ducked]"
+            )
+            mix_labels.extend(["[v_mix]", "[bgm_ducked]"])
+        else:
+            mix_labels.append("[1:a]")
+
+        for k, (in_idx, delay_ms, vol_db) in enumerate(valid_sfx):
+            lbl = f"sfx{k}"
+            filter_parts.append(
+                f"[{in_idx}:a]adelay={delay_ms}|{delay_ms},volume={vol_db}dB[{lbl}]"
+            )
+            mix_labels.append(f"[{lbl}]")
+
+        filter_parts.append(
+            f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=2:normalize=0[aout]"
         )
-        cmd.extend(["-filter_complex", filter_complex, "-map", "0:v:0", "-map", "[aout]"])
+        cmd.extend(["-filter_complex", ";".join(filter_parts), "-map", "0:v:0", "-map", "[aout]"])
     else:
         cmd.extend(["-map", "0:v:0", "-map", "1:a:0"])
 
@@ -132,9 +168,11 @@ def mux_final_video(
     *,
     bgm_path: Path | None = None,
     duck_cfg: dict[str, Any] | None = None,
+    sfx_events: list[dict[str, Any]] | None = None,
+    fps: int = 30,
     prefer_nvenc: bool = True,
 ) -> str:
-    """Mux final video with NVENC (auto-fallback to libx264), optional BGM auto-ducking, and -map_metadata -1."""
+    """Mux final video with NVENC (auto-fallback to libx264), BGM auto-ducking, SFX mixing, and -map_metadata -1."""
     ffmpeg_bin = shutil.which("ffmpeg")
     if not ffmpeg_bin:
         raise RuntimeError("ffmpeg not found in PATH")
@@ -144,13 +182,29 @@ def mux_final_video(
 
     if prefer_nvenc and _ffmpeg_has_nvenc(ffmpeg_bin):
         proc = _run_ffmpeg_mux(
-            ffmpeg_bin, raw_video, voice_wav, output_mp4, bgm_path=bgm_path, duck_cfg=duck, video_codec="h264_nvenc"
+            ffmpeg_bin,
+            raw_video,
+            voice_wav,
+            output_mp4,
+            bgm_path=bgm_path,
+            duck_cfg=duck,
+            sfx_events=sfx_events,
+            fps=fps,
+            video_codec="h264_nvenc",
         )
         if proc.returncode == 0 and output_mp4.is_file() and output_mp4.stat().st_size > 0:
             return "h264_nvenc"
 
     proc = _run_ffmpeg_mux(
-        ffmpeg_bin, raw_video, voice_wav, output_mp4, bgm_path=bgm_path, duck_cfg=duck, video_codec="libx264"
+        ffmpeg_bin,
+        raw_video,
+        voice_wav,
+        output_mp4,
+        bgm_path=bgm_path,
+        duck_cfg=duck,
+        sfx_events=sfx_events,
+        fps=fps,
+        video_codec="libx264",
     )
     if proc.returncode != 0:
         raise RuntimeError(f"FFmpeg final mux failed: {(proc.stderr or proc.stdout).strip()[:400]}")
@@ -158,7 +212,10 @@ def mux_final_video(
 
 
 def _run_official_chapters(srt_path: Path) -> list[dict[str, Any]]:
-    """Invoke official youtube-agent-skill chapters.py --json for 16:9 videos."""
+    """Invoke official youtube-agent-skill chapters.py --json for 16:9 videos.
+
+    Only returns chapters when chapters.py validates them (`valid == True`).
+    """
     if not CHAPTERS_PY.is_file() or not srt_path.is_file():
         return []
     proc = subprocess.run(
@@ -170,13 +227,12 @@ def _run_official_chapters(srt_path: Path) -> list[dict[str, Any]]:
         timeout=30,
     )
     if proc.returncode != 0:
-        # Short test clips with < 6 cues exit 1 with "too few cues to chapter"
         return []
     try:
         data = json.loads(proc.stdout)
-        if data.get("valid"):
+        if data.get("valid") is True:
             return list(data.get("chapters") or [])
-        return list(data.get("chapters") or [])
+        return []
     except json.JSONDecodeError:
         return []
 
@@ -266,21 +322,24 @@ def run_finishing_stage(
     final_srt = out_dir / f"{slug}.srt"
 
     bgm_path = Path(timeline.bgm_path) if timeline.bgm_path else None
+    sfx_dicts = [ev.model_dump() for ev in timeline.sfx_events]
     codec_used = mux_final_video(
         raw_video,
         voice_clean,
         final_mp4,
         bgm_path=bgm_path,
         duck_cfg=voice_cfg.get("auto_ducking", {}),
+        sfx_events=sfx_dicts,
+        fps=timeline.fps,
         prefer_nvenc=prefer_nvenc,
     )
 
     _extract_thumbnail(episode_dir, final_mp4, thumb_png)
 
-    # Copy/rename Stage 2 .srt to <slug>.srt
+    # Move/rename Stage 2 .srt to <slug>.srt so output/ never keeps duplicate .srt files
     stage2_srt = out_dir / f"{script.episode_id}.srt"
     if stage2_srt.is_file() and stage2_srt.resolve() != final_srt.resolve():
-        shutil.copy2(stage2_srt, final_srt)
+        shutil.move(str(stage2_srt), str(final_srt))
 
     # Official chapters.py for 16:9 long-form videos
     chapters: list[dict[str, Any]] = []

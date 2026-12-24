@@ -3,6 +3,21 @@ import { Composition, type CalculateMetadataFunction } from "remotion";
 import { MainVideo } from "./templates/_template/MainVideo";
 import type { AutoVideoProps } from "./types";
 
+/**
+ * Multi-channel template registry.
+ * Register custom per-channel components by channel_id here;
+ * unregistered channels automatically fall back to `_template` (MainVideo).
+ */
+export const TEMPLATE_REGISTRY: Record<string, React.FC<AutoVideoProps>> = {
+  _template: MainVideo,
+};
+
+export const ChannelRouter: React.FC<AutoVideoProps> = (props) => {
+  const channelId = props.brandDna?.channel_id || "_template";
+  const TemplateComponent = TEMPLATE_REGISTRY[channelId] ?? TEMPLATE_REGISTRY._template;
+  return <TemplateComponent {...props} />;
+};
+
 const defaultProps: AutoVideoProps = {
   timeline: {
     fps: 30,
@@ -41,9 +56,9 @@ const defaultProps: AutoVideoProps = {
       accent: "#E85D2A",
     },
     typography: {
-      heading_font: "Inter, sans-serif",
-      body_font: "Inter, sans-serif",
-      subtitle_font: "Inter, sans-serif",
+      heading_font: "Be Vietnam Pro",
+      body_font: "Inter",
+      subtitle_font: "Be Vietnam Pro",
     },
   },
   sceneCards: {
@@ -54,6 +69,7 @@ const defaultProps: AutoVideoProps = {
       body_hint: "Flat intentional editorial template (16:9 & 9:16)",
     },
   },
+  fontUrls: [],
 };
 
 const calculateMetadata: CalculateMetadataFunction<AutoVideoProps> = async ({ props }) => {
@@ -70,7 +86,7 @@ export const RemotionRoot: React.FC = () => {
   return (
     <Composition
       id="AutoVideoMain"
-      component={MainVideo}
+      component={ChannelRouter}
       durationInFrames={150}
       fps={30}
       width={1080}
