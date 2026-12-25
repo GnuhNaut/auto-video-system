@@ -11,7 +11,9 @@
   "forbid_enumeration_phrases": [
     "thứ nhất",
     "thứ hai",
-    "thứ ba"
+    "thứ ba",
+    "chưa hết",
+    "nhìn sang"
   ],
   "hard_text_limits": {
     "crowd_text_max_chars": 52,

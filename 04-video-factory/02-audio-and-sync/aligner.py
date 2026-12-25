@@ -91,9 +91,9 @@ def check_audio_tail_integrity(
     last_word_end = round(float(alignment.words[-1].end), 3) if alignment.words else 0.0
     margin = round(actual_dur - last_word_end, 3)
 
-    # Measure RMS in the 0.40s window right before the padded silence region
+    # Measure RMS in the 0.40s window ending at the last spoken word (proves final syllable was not clipped)
     pad_start = max(0.05, actual_dur - max(0.0, tail_pad_sec))
-    win_end = min(pad_start, max(last_word_end, pad_start))
+    win_end = min(pad_start, last_word_end) if last_word_end > 0.05 else pad_start
     win_start = max(0.0, win_end - rms_window_sec)
     tail_rms_dbfs = measure_window_rms_dbfs(wav_path, win_start, win_end)
 

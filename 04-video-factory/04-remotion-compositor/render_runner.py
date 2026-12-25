@@ -589,17 +589,39 @@ def _capture_remotion_qa_and_cover(
     with tempfile.TemporaryDirectory() as tmp_d:
         tmp_root = Path(tmp_d)
         if channel_id == "dong_ta" and tl_scenes:
-            # Capture pivotFrame slash motion (3 frames across pivotFrame) + SVG proof motion (3 frames in Beat 3)
-            piv = int(props_payload.get("pivotFrame") or min(total_frames - 1, 60))
-            proof_sc = tl_scenes[2] if len(tl_scenes) >= 3 else tl_scenes[0]
-            proof_start = int(proof_sc["start_frame"])
-            strip_specs = [
-                (f"pivot-3f ({max(0, piv - 3)})", max(0, piv - 3)),
-                (f"pivot+2f ({min(total_frames - 1, piv + 2)})", min(total_frames - 1, piv + 2)),
-                (f"pivot+7f ({min(total_frames - 1, piv + 7)})", min(total_frames - 1, piv + 7)),
-                (f"{proof_sc['scene_id']} +4f", min(total_frames - 1, proof_start + 4)),
-                (f"{proof_sc['scene_id']} +18f", min(total_frames - 1, proof_start + 18)),
-            ]
+            is_human = str((props_payload.get("channelPayload") or {}).get("style_mode") or "") == "human_editor"
+            if is_human:
+                freeze_sc = next(
+                    (sc for sc in tl_scenes if ((scene_cards.get(sc["scene_id"]) or {}).get("display_data") or {}).get("motion_primitive") == "freeze_annotate"),
+                    tl_scenes[min(1, len(tl_scenes) - 1)],
+                )
+                paper_sc = next(
+                    (sc for sc in tl_scenes if ((scene_cards.get(sc["scene_id"]) or {}).get("display_data") or {}).get("motion_primitive") == "paper_stat"),
+                    tl_scenes[min(2, len(tl_scenes) - 1)],
+                )
+                fs = int(freeze_sc["start_frame"])
+                ps = int(paper_sc["start_frame"])
+                strip_specs = [
+                    (f"{freeze_sc['scene_id']} +6f", min(total_frames - 1, fs + 6)),
+                    (f"{freeze_sc['scene_id']} +14f", min(total_frames - 1, fs + 14)),
+                    (f"{freeze_sc['scene_id']} +24f", min(total_frames - 1, fs + 24)),
+                    (f"{paper_sc['scene_id']} +4f", min(total_frames - 1, ps + 4)),
+                    (f"{paper_sc['scene_id']} +16f", min(total_frames - 1, ps + 16)),
+                ]
+                ergo_scenes = [freeze_sc, paper_sc]
+            else:
+                piv = int(props_payload.get("pivotFrame") or min(total_frames - 1, 60))
+                proof_sc = tl_scenes[2] if len(tl_scenes) >= 3 else tl_scenes[0]
+                proof_start = int(proof_sc["start_frame"])
+                strip_specs = [
+                    (f"pivot-3f ({max(0, piv - 3)})", max(0, piv - 3)),
+                    (f"pivot+2f ({min(total_frames - 1, piv + 2)})", min(total_frames - 1, piv + 2)),
+                    (f"pivot+7f ({min(total_frames - 1, piv + 7)})", min(total_frames - 1, piv + 7)),
+                    (f"{proof_sc['scene_id']} +4f", min(total_frames - 1, proof_start + 4)),
+                    (f"{proof_sc['scene_id']} +18f", min(total_frames - 1, proof_start + 18)),
+                ]
+                ergo_scenes = [tl_scenes[1] if len(tl_scenes) >= 2 else tl_scenes[0], tl_scenes[-1]]
+
             motion_list: list[tuple[str, Path]] = []
             for idx_m, (lbl, f_idx) in enumerate(strip_specs):
                 p = tmp_root / f"m_{idx_m}.png"
@@ -607,7 +629,6 @@ def _capture_remotion_qa_and_cover(
                 motion_list.append((lbl, p))
             generate_motion_strip_from_frames(motion_list, qa_dir / "qa_motion_strip.png")
 
-            ergo_scenes = [tl_scenes[1] if len(tl_scenes) >= 2 else tl_scenes[0], tl_scenes[-1]]
             ergo_list: list[tuple[str, Path]] = []
             for sc in ergo_scenes:
                 f_idx = min(total_frames - 1, int(sc["start_frame"]) + min(22, max(4, int(sc["duration_frames"]) // 2)))

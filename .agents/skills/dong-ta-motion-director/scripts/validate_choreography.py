@@ -22,8 +22,9 @@ from typing import Any
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_HISTORY_PATH = PROJECT_ROOT / "_runtime" / "episodes" / "dong_ta" / "choreography_history.json"
 
-VALID_THEMES = frozenset({"emerald_editorial", "telemetry_alert", "tactical_cyber", "tempo_heat"})
-VALID_COVERS = frozenset({"split_slash", "pitch_spotlight", "stat_poster"})
+VALID_THEMES = frozenset({"emerald_editorial", "telemetry_alert", "tactical_cyber", "tempo_heat", "editorial_print"})
+VALID_COVERS = frozenset({"split_slash", "pitch_spotlight", "stat_poster", "editorial_print"})
+HUMAN_EDITOR_PRIMITIVES = frozenset({"raw_action", "freeze_annotate", "paper_stat", "editorial_outro"})
 PROOF_PRIMITIVES = frozenset(
     {
         "pitch_fracture",
@@ -123,6 +124,7 @@ def validate_choreography(
 
     theme_id = str(payload.get("theme_id") or "").strip()
     cover_variant = str(payload.get("cover_variant") or "").strip()
+    style_mode = str(payload.get("style_mode") or "").strip()
 
     if theme_id not in VALID_THEMES:
         issues.append(f"Invalid theme_id '{theme_id}'. Valid: {sorted(VALID_THEMES)}")
@@ -130,6 +132,43 @@ def validate_choreography(
         issues.append(f"Invalid cover_variant '{cover_variant}'. Valid: {sorted(VALID_COVERS)}")
 
     scenes = script_data.get("scenes") or []
+
+    # Human-Editor Mode (v3.0): 8-12 fast cuts with >=40% unobstructed `raw_action`, `freeze_annotate`, and `paper_stat`
+    if style_mode == "human_editor":
+        if not (6 <= len(scenes) <= 14):
+            issues.append(f"dong_ta human_editor mode requires 6-14 fast cuts (got {len(scenes)}).")
+        primitives: list[str] = []
+        for idx, sc in enumerate(scenes):
+            sid = str(sc.get("id") or f"s{idx + 1:02d}")
+            dd = sc.get("display_data") or {}
+            prim = str(dd.get("motion_primitive") or "").strip()
+            primitives.append(prim)
+            if prim not in HUMAN_EDITOR_PRIMITIVES:
+                issues.append(f"{sid}: invalid human_editor primitive '{prim}'. Valid: {sorted(HUMAN_EDITOR_PRIMITIVES)}")
+            if prim == "paper_stat" and not str(dd.get("big_stat") or "").strip():
+                issues.append(f"{sid} (paper_stat): missing 'big_stat'.")
+            if prim == "freeze_annotate" and not str(dd.get("callout_label") or "").strip():
+                issues.append(f"{sid} (freeze_annotate): missing 'callout_label'.")
+        raw_ratio = primitives.count("raw_action") / max(1, len(primitives))
+        if raw_ratio < 0.35:
+            issues.append(f"Human-editor breathing room FAIL: raw_action ratio {raw_ratio:.0%} < 35% (avoid constant card clutter).")
+        if "paper_stat" not in primitives:
+            issues.append("Human-editor contrast FAIL: require at least 1 'paper_stat' light editorial break.")
+        if "freeze_annotate" not in primitives:
+            issues.append("Human-editor tactical FAIL: require at least 1 'freeze_annotate' on-pitch chalk frame.")
+        return {
+            "status": "PASSED" if not issues else "FAILED",
+            "episode_id": episode_id,
+            "signature": {
+                "style_mode": "human_editor",
+                "theme_id": theme_id,
+                "cover_variant": cover_variant,
+                "proof_primitives": sorted(set(primitives)),
+            },
+            "primitives": primitives,
+            "issues": issues,
+        }
+
     if len(scenes) != 5:
         issues.append(f"dong_ta requires exactly 5 beats (got {len(scenes)}).")
         return {

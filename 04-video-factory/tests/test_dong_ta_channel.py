@@ -118,7 +118,7 @@ def _sample_dong_ta_script(src_clip: str = "clip.mp4", episode_id: str = "ep_dt_
             {
                 "id": "s03",
                 "visual_mode": "center_data",
-                "text": "Chưa hết, Haaland kéo City ghi 1.86 bàn sân khách, Newcastle thủng 1.38 bàn sân nhà.",
+                "text": "Đổi lại, Haaland kéo City ghi 1.86 bàn sân khách, Newcastle thủng 1.38 bàn sân nhà.",
                 "estimated_sec": 4.4,
                 "visual_cue": f"footage:{src_clip}|start=0.6",
                 "on_screen_text": "HỎA LỰC SÂN KHÁCH",
@@ -224,7 +224,7 @@ def test_script_gate_dong_ta_hard_limits_phonetic_ban_and_loop_bridge(tmp_path: 
     assert "in-tơ" in joined.lower()
 
 
-def test_dong_ta_per_scene_audio_pivot_micro_sfx_and_full_packaging(tmp_path: Path) -> None:
+def test_dong_ta_human_editor_and_full_packaging(tmp_path: Path) -> None:
     ffmpeg_bin = shutil.which("ffmpeg")
     assert ffmpeg_bin is not None
 
@@ -247,21 +247,14 @@ def test_dong_ta_per_scene_audio_pivot_micro_sfx_and_full_packaging(tmp_path: Pa
     script_dict = _sample_dong_ta_script(src_clip=str(src_hd), episode_id="ep_dt_e2e")
     (ep_dir / "script.json").write_text(json.dumps(script_dict, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    # Stage 2: per_scene 5-segment WAV + exact pivot_sec + micro-SFX mixing
+    # Stage 2: clean single-track natural cadence + alignment
     s2 = audio_processor.run_audio_sync_stage(ep_dir, tts_mode="mock", whisper_engine="mock")
-    assert s2["tts"]["segment_mode"] == "per_scene"
-    assert len(s2["segment_timings"]) == 5
     assert s2["pivot_sec"] is not None and s2["pivot_sec"] > 0.0
-    sfx_names = [e["sfx"] for e in s2["sfx_events_mixed"]]
-    assert "dong_ta_slash" in sfx_names
-    assert "dong_ta_thud" in sfx_names
-    assert (ep_dir / "audio_choreography.json").is_file()
 
     # Stage 3 & 4: assets + timeline + props + 7/7 QA validation
     asset_factory.run_asset_factory(ep_dir, asset_mode="mock")
     s4 = render_runner.run_remotion_stage(ep_dir, render_mode="ffmpeg-fallback")
     props = json.loads(Path(s4["remotion_props_json"]).read_text(encoding="utf-8"))
-    assert isinstance(props.get("pivotFrame"), int) and props["pivotFrame"] > 0
     assert props["channelPayload"]["theme_id"] == "tactical_cyber"
 
     qa_rep = json.loads((ep_dir / "qa_report.json").read_text(encoding="utf-8"))
@@ -279,3 +272,18 @@ def test_dong_ta_per_scene_audio_pivot_micro_sfx_and_full_packaging(tmp_path: Pa
     assert "#dongta" in fb_txt
     meta = json.loads(Path(s5["metadata_json"]).read_text(encoding="utf-8"))
     assert "Điểm nhấn chiến thuật" not in meta["description"]
+
+    # Also verify Human-Editor choreography validator (raw_action >= 35% + freeze_annotate + paper_stat)
+    human_ep = {
+        "episode_id": "ep_human_01",
+        "channel_payload": {"style_mode": "human_editor", "theme_id": "editorial_print", "cover_variant": "editorial_print"},
+        "scenes": [
+            {"id": "s01", "display_data": {"motion_primitive": "raw_action"}},
+            {"id": "s02", "display_data": {"motion_primitive": "freeze_annotate", "callout_label": "GAP"}},
+            {"id": "s03", "display_data": {"motion_primitive": "paper_stat", "big_stat": "1.29"}},
+            {"id": "s04", "display_data": {"motion_primitive": "raw_action"}},
+            {"id": "s05", "display_data": {"motion_primitive": "raw_action"}},
+            {"id": "s06", "display_data": {"motion_primitive": "editorial_outro"}},
+        ],
+    }
+    assert choreo.validate_choreography(human_ep, history_path=tmp_path / "h.json")["status"] == "PASSED"

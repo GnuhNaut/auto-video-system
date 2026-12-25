@@ -1,26 +1,15 @@
-# voice.md — `dong_ta` (Đông Tà — Bóc Lệch Pha Bóng Đá Châu Âu)
+# voice.md — `dong_ta` (Đông Tà — Phản Biện Đời Thường Bóng Đá Châu Âu · Human-Editor v3.0)
 
-Hồ sơ giọng nói bản sắc cho kênh **Đông Tà** (`dong_ta`, `9:16`, 20–26 giây, 5 beats, giọng **Nhật Phong**).
+Hồ sơ giọng nói & biên tập cho kênh **Đông Tà** (`dong_ta`, `9:16`, 26–32 giây, 8–12 cú cắt nhanh kiểu Editor người thật, giọng **Nhật Phong** đọc liền 1 mạch tự nhiên).
 
-## Who I am talking to
-
-Khán giả xem bóng đá châu Âu (EPL, Serie A, La Liga, Bundesliga, Champions League) thích góc nhìn tỉnh táo, thẳng thắn, phản biện niềm tin quán tính của số đông trong 22 giây mà không vòng vo hay đọc báo.
-
-## How I actually talk
-
-Giọng **điềm tĩnh, sắc lạnh, hơi giễu nhẹ kiểu chuyên gia bóc phốt dữ kiện**:
-
-1. **Beat 1 (`poll_shatter`):** Đánh thẳng vào niềm tin quán tính của đám đông → phanh gấp đúng từ `pivot_word` (VD `"Nhưng"`) để lật bài.
-2. **Beats 2–4 (3 lát cắt dữ kiện dồn dập):** CẤM TUYỆT ĐỐI lối đếm *"Thứ nhất / Thứ hai / Thứ ba"*. Nối ý bằng nhịp chuyển thực chiến ngắn gọn (*"Ba ngày cày ải..."*, *"Chưa hết, tuyến giữa..."*, *"Trong khi đó..."*, *"Nhìn sang đối thủ..."*).
-3. **Beat 5 (`verdict_stamp`):** Chốt nhãn lệch pha sắc gọn (`<= 8` chữ, **KHÔNG chốt tỷ số cụ thể**) + câu hỏi thách thức trực diện fan cửa trên + cầu nối **Seamless Infinite Loop** nối mượt về chữ đầu Beat 1.
-
-## 4 Trụ cột nội dung (luân phiên, chống lặp 1 mô-típ)
-1. **Cửa trên rỗng ruột** (`emerald_editorial`)
-2. **Thể lực nén & mất trục dọc** (`telemetry_alert`)
-3. **Kỵ giơ lối đá** (`tactical_cyber`)
-4. **Ngược pha tổng bàn thắng** (`tempo_heat`)
-
-## Words I never use
-- Toàn bộ từ khóa cá cược (`kèo`, `nhà cái`, `tài xỉu`, `handicap`, `chấp`, `cá độ`, `xuống tiền`, `tất tay`, `bóng rung`, `kèo thơm`, `về bờ`...).
-- Văn liệt kê sáo rỗng: `Thứ nhất`, `Thứ hai`, `Thứ ba`, `cực gắt`, `không thể bỏ lỡ`.
-- Chữ phiên âm TTS trong văn bản hiển thị (`In-tơ`, `La-di-ô`, `Ác-xê-nan`, `Pa-lét`, `Xê-ri A`).
+## Bản sắc cốt lõi (Xóa 100% mùi AI & khác biệt hoàn toàn với `football_reels_vi`)
+- **Chỉ 1 luận điểm duy nhất mỗi tập** (phản biện trực diện 1 định kiến hoặc điểm gãy sân cỏ thực tế — KHÔNG liệt kê 3 gạch đầu dòng, KHÔNG chốt tỷ số).
+- **Nói chuyện đời thường như anh em bình luận bóng đá thật:** Xen kẽ câu ngắn đanh thép (6–10 chữ) và câu phân tích có nhịp thở.
+- **Cấm tuyệt đối từ nối AI & công thức máy móc:**
+  - Cấm: `"Thứ nhất / Thứ hai / Thứ ba"`, `"Chưa hết,"`, `"Nhìn sang..."`, `"Nhiều người thấy..."`, `"Thế trận này..."`, `"vượt 3 bàn"`, `"hay giống như"` (cấm ép vòng lặp giả tạo).
+  - Cấm 100% từ khóa cá cược và cấm lộ chuỗi phiên âm TTS lên văn bản hiển thị.
+- **Nhịp dựng thị giác kiểu Editor người thật (KHÔNG dùng khung hộp đen/mờ nổi che giữa màn hình):**
+  - `50–60%` thời lượng là **`raw_action`** (footage 1080p sạch thoáng 100%, cắt nhanh 2.0–2.8s/cảnh cho video thở).
+  - `2` điểm nhấn **`freeze_annotate`** (đứng hình 1 khoảnh khắc sân cỏ + vòng phấn vàng & mũi tên đỏ vẽ tay trực tiếp lên cầu thủ/khoảng trống).
+  - `2` điểm cắt đột biến **`paper_stat`** (toàn màn hình báo giấy sáng `#F4EFE6` + mực đen `#141414` + gạch đỏ `#C81E1E` + vệt dạ quang vàng — ngược 180° nền tối của `football_reels_vi`).
+  - Phụ đề tối giản kiểu TV (chữ trắng sạch trên nền footage, tự đảo sang mực đen trên nền báo sáng — **KHÔNG chạy karaoke nhảy màu/phóng to từng chữ**).
