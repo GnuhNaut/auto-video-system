@@ -268,11 +268,54 @@ def _extract_thumbnail(episode_dir: Path, final_mp4: Path, thumb_png: Path) -> P
     return thumb_png
 
 
+def _entity_to_hashtag(raw: str) -> str:
+    """Convert an entity label like 'PREMIER LEAGUE · BOXING DAY' or 'MAN CITY' into '#PremierLeague' / '#ManCity'."""
+    primary = re.split(r"[·|:\-–—]", str(raw or ""), maxsplit=1)[0].strip()
+    if not primary:
+        return ""
+    text = primary.replace("đ", "d").replace("Đ", "D")
+    ascii_only = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    tokens = re.findall(r"[A-Za-z0-9]+", ascii_only)
+    if not tokens:
+        return ""
+    camel = "".join(t.upper() if len(t) <= 4 and t.isupper() and len(tokens) == 1 else t.capitalize() for t in tokens)
+    return f"#{camel}" if len(camel) >= 2 else ""
+
+
+def _derive_entity_hashtags(script: ScriptDocument) -> list[str]:
+    """Derive up to 3 high-signal entity hashtags (league + home/away teams) from cover_data."""
+    cover = script.cover_data or {}
+    if not isinstance(cover, dict):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for key in ("league", "home_team", "away_team"):
+        tag = _entity_to_hashtag(str(cover.get(key) or ""))
+        if tag and tag.lower() not in seen:
+            seen.add(tag.lower())
+            out.append(tag)
+    return out[:3]
+
+
 def _build_clean_caption_block(script: ScriptDocument, seo_tpl: dict[str, Any]) -> str:
-    """Build clean caption + 4 niche hashtags (zero internal channel_id, zero legacy bullet dump)."""
-    niche_tags = [
-        str(t).strip() for t in (seo_tpl.get("hashtags", {}).get("always_include") or []) if str(t).strip()
-    ][:4]
+    """Build concise Reels caption + entity/niche hashtags (zero internal channel_id, zero legacy bullet dump)."""
+    max_tags = int(seo_tpl.get("hashtags", {}).get("max_count", 5))
+    auto_entities = bool(
+        (seo_tpl.get("reels_caption_rules") or {}).get("auto_entity_hashtags_from_cover", False)
+    )
+    merged_tags: list[str] = []
+    seen: set[str] = set()
+    if auto_entities:
+        for tag in _derive_entity_hashtags(script):
+            if tag.lower() not in seen:
+                seen.add(tag.lower())
+                merged_tags.append(tag)
+    for raw_t in seo_tpl.get("hashtags", {}).get("always_include") or []:
+        t = str(raw_t).strip()
+        if t and t.lower() not in seen:
+            seen.add(t.lower())
+            merged_tags.append(t)
+    niche_tags = merged_tags[:max_tags]
     if not niche_tags:
         niche_tags = [t for t in _build_hashtags(script, seo_tpl) if t.lower() != "#shorts"][:4]
 
@@ -320,16 +363,32 @@ def _build_hashtags(script: ScriptDocument, seo_tpl: dict[str, Any]) -> list[str
     cfg = seo_tpl.get("hashtags", {})
     min_c = int(cfg.get("min_count", 3))
     max_c = int(cfg.get("max_count", 5))
-    tags: list[str] = [str(t) for t in cfg.get("always_include", []) if str(t).strip()]
+    auto_entities = bool(
+        (seo_tpl.get("reels_caption_rules") or {}).get("auto_entity_hashtags_from_cover", False)
+    )
+    tags: list[str] = []
+    seen: set[str] = set()
+    if auto_entities:
+        for tag in _derive_entity_hashtags(script):
+            if tag.lower() not in seen:
+                seen.add(tag.lower())
+                tags.append(tag)
+    for raw_t in cfg.get("always_include", []):
+        t = str(raw_t).strip()
+        if t and t.lower() not in seen:
+            seen.add(t.lower())
+            tags.append(t)
 
     # Derive clean non-stuffed hashtags from title keywords & format
-    if script.aspect_ratio == "9:16":
+    if script.aspect_ratio == "9:16" and not auto_entities and "#shorts" not in seen:
         tags.append("#shorts")
+        seen.add("#shorts")
     words = re.findall(r"[a-zA-Z0-9]+", slugify_title(script.title).replace("-", " "))
     for w in words:
         if len(w) >= 4:
             tag = f"#{w.lower()}"
-            if tag not in tags:
+            if tag.lower() not in seen:
+                seen.add(tag.lower())
                 tags.append(tag)
         if len(tags) >= max_c:
             break
@@ -337,7 +396,8 @@ def _build_hashtags(script: ScriptDocument, seo_tpl: dict[str, Any]) -> list[str
     for d in defaults:
         if len(tags) >= min_c:
             break
-        if d not in tags:
+        if d.lower() not in seen:
+            seen.add(d.lower())
             tags.append(d)
     return tags[:max_c]
 

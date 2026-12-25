@@ -15,3 +15,9 @@ Hồ sơ giọng nói & biên tập cho kênh **Đông Tà** (`dong_ta`, `9:16`,
   - `2` điểm nhấn **`freeze_annotate`** (đứng hình 1 khoảnh khắc sân cỏ + vòng phấn vàng & mũi tên đỏ vẽ tay trực tiếp lên cầu thủ/khoảng trống).
   - `2` điểm cắt đột biến **`paper_stat`** (toàn màn hình báo giấy sáng `#F4EFE6` + mực đen `#141414` + gạch đỏ `#C81E1E` + vệt dạ quang vàng — ngược 180° nền tối của `football_reels_vi`).
   - Phụ đề tối giản kiểu TV (chữ trắng sạch trên nền footage, tự đảo sang mực đen trên nền báo sáng — **KHÔNG chạy karaoke nhảy màu/phóng to từng chữ**).
+- **Chuẩn Caption Facebook Reels (Tối ưu thuật toán phân phối):**
+  - **Cực ngắn 1–2 dòng (<= 140 ký tự trước hashtag)** để hiển thị trọn vẹn trước nút `Xem thêm`, KHÔNG kể lại nội dung video và KHÔNG spoil tỷ số trên caption (giữ người xem xem hết video).
+  - **Dòng 1** ghi thẳng thực thể trận đấu + giải đấu (VD: `Newcastle vs Man City | Ngoại Hạng Anh Boxing Day`) để Facebook phân loại đúng tệp người xem.
+  - **Dòng 2** đặt 1 thông số mồi hoặc câu hỏi ngắn gọn 1 vế.
+  - **3–5 hashtag** kết hợp thực thể giải/đội bóng + ngách kênh (`#PremierLeague #Newcastle #ManCity #dongta #bongdachauau`).
+  - **Bình luận ghim** ngắn gọn 1–2 dòng chốt dự đoán + hỏi tỷ số để kéo comment nhanh & follow.

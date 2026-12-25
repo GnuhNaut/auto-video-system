@@ -6,6 +6,13 @@
     "max_chars": 55,
     "allow_emoji_spam": false
   },
+  "reels_caption_rules": {
+    "max_chars_before_hashtags": 150,
+    "max_lines": 2,
+    "include_match_entities_line_1": true,
+    "forbid_video_recap_or_spoiler": true,
+    "auto_entity_hashtags_from_cover": true
+  },
   "hashtags": {
     "min_count": 3,
     "max_count": 5,
