@@ -64,11 +64,12 @@ HEX_COLOR_RE = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b")
 
 
 class _ReadOnlyAssetHandler(http.server.BaseHTTPRequestHandler):
-    """Read-only HTTP handler serving /assets/<file>, /fonts/<file>, and /badges/<file> with Range support."""
+    """Read-only HTTP handler serving /assets/, /fonts/, /badges/, and /branding/ with Range support."""
 
     assets_dir: Path
     fonts_dir: Path
     badges_dir: Path | None
+    branding_dir: Path | None
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         return
@@ -85,6 +86,9 @@ class _ReadOnlyAssetHandler(http.server.BaseHTTPRequestHandler):
         elif req_path.startswith("/badges/") and self.badges_dir is not None:
             rel = req_path[len("/badges/") :]
             base = self.badges_dir.resolve()
+        elif req_path.startswith("/branding/") and self.branding_dir is not None:
+            rel = req_path[len("/branding/") :]
+            base = self.branding_dir.resolve()
         else:
             return None
 
@@ -170,10 +174,17 @@ class _ReadOnlyAssetHandler(http.server.BaseHTTPRequestHandler):
 class LocalAssetServer:
     """Context-managed daemon ThreadingHTTPServer bound to 127.0.0.1:0."""
 
-    def __init__(self, assets_dir: Path, fonts_dir: Path, badges_dir: Path | None = None) -> None:
+    def __init__(
+        self,
+        assets_dir: Path,
+        fonts_dir: Path,
+        badges_dir: Path | None = None,
+        branding_dir: Path | None = None,
+    ) -> None:
         self.assets_dir = assets_dir.resolve()
         self.fonts_dir = fonts_dir.resolve()
         self.badges_dir = badges_dir.resolve() if badges_dir is not None else None
+        self.branding_dir = branding_dir.resolve() if branding_dir is not None else None
         self._server: http.server.ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self.base_url: str = ""
@@ -182,7 +193,12 @@ class LocalAssetServer:
         handler_cls = type(
             "BoundAssetHandler",
             (_ReadOnlyAssetHandler,),
-            {"assets_dir": self.assets_dir, "fonts_dir": self.fonts_dir, "badges_dir": self.badges_dir},
+            {
+                "assets_dir": self.assets_dir,
+                "fonts_dir": self.fonts_dir,
+                "badges_dir": self.badges_dir,
+                "branding_dir": self.branding_dir,
+            },
         )
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
         server.daemon_threads = True
@@ -283,6 +299,11 @@ def _iter_strings(obj: Any, prefix: str = "") -> list[tuple[str, str]]:
         for k, v in obj.items():
             if k in {
                 "card_type",
+                "motion_primitive",
+                "theme_id",
+                "cover_variant",
+                "sfx_cue",
+                "pivot_word",
                 "highlight",
                 "accent",
                 "accent_tone",
@@ -347,16 +368,16 @@ def validate_production_qa(episode_dir: Path, props_payload: dict[str, Any]) -> 
             if hex_hit:
                 errors.append(f"Raw hex color '{hex_hit.group(0)}' found in {loc}: {text!r}")
 
-    if channel_id == "football_reels_vi":
+    if channel_id in {"football_reels_vi", "dong_ta"}:
         scenes = timeline.get("scenes") or []
         if not scenes:
-            errors.append("football_reels_vi timeline has 0 scenes.")
+            errors.append(f"{channel_id} timeline has 0 scenes.")
         for sc in scenes:
             sid = str(sc.get("scene_id") or "")
             card = scene_cards.get(sid) or {}
             a_type = card.get("asset_type")
             if a_type != "footage":
-                errors.append(f"Scene '{sid}' on football_reels_vi has asset_type={a_type!r} (must be 'footage').")
+                errors.append(f"Scene '{sid}' on {channel_id} has asset_type={a_type!r} (must be 'footage').")
                 continue
             asset_path = Path(str(sc.get("asset_path") or ""))
             if not asset_path.is_file() or asset_path.suffix.lower() != ".mp4":
@@ -368,6 +389,18 @@ def validate_production_qa(episode_dir: Path, props_payload: dict[str, Any]) -> 
         raise RuntimeError("Production QA Gate FAILED:\n  - " + "\n  - ".join(errors))
 
 
+def _discover_branding_urls(branding_dir: Path | None, asset_base_url: str | None) -> dict[str, str]:
+    if not branding_dir or not branding_dir.is_dir():
+        return {}
+    out: dict[str, str] = {}
+    for entry in sorted(branding_dir.iterdir()):
+        if entry.is_file() and entry.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".svg"}:
+            url = f"{asset_base_url}/branding/{urllib.parse.quote(entry.name)}" if asset_base_url else str(entry)
+            out[entry.stem.lower()] = url
+            out[entry.name] = url
+    return out
+
+
 def _write_remotion_props(
     episode_dir: Path,
     timeline_dict: dict[str, Any],
@@ -376,6 +409,7 @@ def _write_remotion_props(
     asset_base_url: str | None = None,
     fonts_dir: Path | None = None,
     badges_dir: Path | None = None,
+    branding_dir: Path | None = None,
 ) -> Path:
     manifest = json.loads((episode_dir / "assets_manifest.json").read_text(encoding="utf-8"))
     script_raw: dict[str, Any] = {}
@@ -451,16 +485,33 @@ def _write_remotion_props(
             else str(cover_bg)
         )
 
+    branding_urls = _discover_branding_urls(branding_dir, asset_base_url)
+
+    # Read optional audio_choreography.json (`pivot_sec` -> exact `pivotFrame`)
+    pivot_frame: int | None = None
+    choreo_path = episode_dir / "audio_choreography.json"
+    if choreo_path.is_file():
+        try:
+            choreo_meta = json.loads(choreo_path.read_text(encoding="utf-8"))
+            if choreo_meta.get("pivot_sec") is not None:
+                pivot_frame = max(0, int(round(float(choreo_meta["pivot_sec"]) * float(timeline_dict.get("fps") or 30))))
+        except Exception:
+            pass
+
     props_payload: dict[str, Any] = {
         "timeline": timeline_dict,
         "brandDna": brand_dna,
         "sceneCards": scene_cards,
         "fontUrls": font_urls,
         "badgeUrls": badge_urls,
+        "brandingUrls": branding_urls,
         "alignmentWords": alignment_words,
         "thumbnailText": str(script_raw.get("thumbnail_text") or "").strip(),
         "coverData": _derive_cover_data(script_raw),
+        "channelPayload": script_raw.get("channel_payload") or {},
     }
+    if pivot_frame is not None:
+        props_payload["pivotFrame"] = pivot_frame
     if cover_image_src:
         props_payload["coverImageSrc"] = cover_image_src
 
@@ -508,10 +559,12 @@ def _capture_remotion_qa_and_cover(
     if not npx_bin:
         raise RuntimeError("npx not found in PATH for Remotion rendering")
 
+    channel_id = str((props_payload.get("brandDna") or {}).get("channel_id") or "")
+    cover_comp = "DongTaCover" if channel_id == "dong_ta" else "FootballCover"
     if render_dedicated_cover:
         cover_out = episode_dir / "assets" / "cover_final.png"
         cover_out.parent.mkdir(parents=True, exist_ok=True)
-        _remotion_still(npx_bin, "FootballCover", cover_out, 0, props_path)
+        _remotion_still(npx_bin, cover_comp, cover_out, 0, props_path)
 
     qa_dir = episode_dir / "qa_frames"
     qa_dir.mkdir(parents=True, exist_ok=True)
@@ -535,11 +588,42 @@ def _capture_remotion_qa_and_cover(
 
     with tempfile.TemporaryDirectory() as tmp_d:
         tmp_root = Path(tmp_d)
-        # 1. qa_motion_strip.png: 5 consecutive frames (+0,+5,+10,+15,+20) of first center_data scene
-        if center_scenes:
+        if channel_id == "dong_ta" and tl_scenes:
+            # Capture pivotFrame slash motion (3 frames across pivotFrame) + SVG proof motion (3 frames in Beat 3)
+            piv = int(props_payload.get("pivotFrame") or min(total_frames - 1, 60))
+            proof_sc = tl_scenes[2] if len(tl_scenes) >= 3 else tl_scenes[0]
+            proof_start = int(proof_sc["start_frame"])
+            strip_specs = [
+                (f"pivot-3f ({max(0, piv - 3)})", max(0, piv - 3)),
+                (f"pivot+2f ({min(total_frames - 1, piv + 2)})", min(total_frames - 1, piv + 2)),
+                (f"pivot+7f ({min(total_frames - 1, piv + 7)})", min(total_frames - 1, piv + 7)),
+                (f"{proof_sc['scene_id']} +4f", min(total_frames - 1, proof_start + 4)),
+                (f"{proof_sc['scene_id']} +18f", min(total_frames - 1, proof_start + 18)),
+            ]
+            motion_list: list[tuple[str, Path]] = []
+            for idx_m, (lbl, f_idx) in enumerate(strip_specs):
+                p = tmp_root / f"m_{idx_m}.png"
+                _remotion_still(npx_bin, "AutoVideoMain", p, f_idx, props_path)
+                motion_list.append((lbl, p))
+            generate_motion_strip_from_frames(motion_list, qa_dir / "qa_motion_strip.png")
+
+            ergo_scenes = [tl_scenes[1] if len(tl_scenes) >= 2 else tl_scenes[0], tl_scenes[-1]]
+            ergo_list: list[tuple[str, Path]] = []
+            for sc in ergo_scenes:
+                f_idx = min(total_frames - 1, int(sc["start_frame"]) + min(22, max(4, int(sc["duration_frames"]) // 2)))
+                p = tmp_root / f"e_{sc['scene_id']}.png"
+                _remotion_still(npx_bin, "AutoVideoMain", p, f_idx, props_path)
+                ergo_list.append((sc["scene_id"].upper(), p))
+            generate_ergonomics_overlay(
+                ergo_list,
+                qa_dir / "qa_ergonomics_overlay.png",
+                aspect_ratio=aspect_ratio,
+                stage_band_pct=(23.0, 54.0),
+            )
+        elif center_scenes:
             first_cd = center_scenes[0]
             base_f = int(first_cd["start_frame"])
-            motion_list: list[tuple[str, Path]] = []
+            motion_list = []
             for offset in (0, 5, 10, 15, 20):
                 f_idx = min(total_frames - 1, base_f + offset)
                 p = tmp_root / f"m_{offset}.png"
@@ -547,7 +631,6 @@ def _capture_remotion_qa_and_cover(
                 motion_list.append((f"{first_cd['scene_id']} +{offset}f", p))
             generate_motion_strip_from_frames(motion_list, qa_dir / "qa_motion_strip.png")
 
-            # 2. qa_ergonomics_overlay.png: 2 center_data scenes (first + verdict/last)
             verdict_cd = next(
                 (sc for sc in center_scenes if (scene_cards.get(sc["scene_id"]) or {}).get("is_verdict")),
                 center_scenes[-1],
@@ -558,7 +641,7 @@ def _capture_remotion_qa_and_cover(
             elif len(center_scenes) >= 2:
                 chosen.append(center_scenes[-1])
 
-            ergo_list: list[tuple[str, Path]] = []
+            ergo_list = []
             for sc in chosen:
                 f_idx = min(total_frames - 1, int(sc["start_frame"]) + min(18, max(2, int(sc["duration_frames"]) // 2)))
                 p = tmp_root / f"e_{sc['scene_id']}.png"
@@ -708,11 +791,12 @@ def run_remotion_stage(
     raw_video = episode_dir / "assets" / "raw_video.mp4"
     fonts_dir = project_root / "_runtime" / "media-library" / "fonts"
     badges_dir = project_root / "_runtime" / "media-library" / "badges" / channel_id
+    branding_dir = project_root / "_runtime" / "media-library" / "branding" / channel_id
 
     if channel_id == "football_reels_vi":
         ensure_football_badges(channel_id, project_root=project_root)
 
-    want_dedicated_cover = channel_id == "football_reels_vi" or bool(script_obj.cover_data)
+    want_dedicated_cover = channel_id in {"football_reels_vi", "dong_ta"} or bool(script_obj.cover_data)
     cover_bg = episode_dir / "assets" / "cover_bg.png"
     if want_dedicated_cover and not cover_bg.is_file():
         manifest = json.loads((episode_dir / "assets_manifest.json").read_text(encoding="utf-8"))
@@ -721,7 +805,7 @@ def run_remotion_stage(
     qa_report: dict[str, Any] | None = None
 
     if render_mode == "remotion":
-        server = LocalAssetServer(episode_dir / "assets", fonts_dir, badges_dir)
+        server = LocalAssetServer(episode_dir / "assets", fonts_dir, badges_dir, branding_dir)
         base_url = server.start()
         try:
             props_path = _write_remotion_props(
@@ -731,6 +815,7 @@ def run_remotion_stage(
                 asset_base_url=base_url,
                 fonts_dir=fonts_dir,
                 badges_dir=badges_dir,
+                branding_dir=branding_dir,
             )
             props_payload = json.loads(props_path.read_text(encoding="utf-8"))
             validate_production_qa(episode_dir, props_payload)

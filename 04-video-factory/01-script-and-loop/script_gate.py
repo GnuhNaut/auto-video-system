@@ -160,9 +160,23 @@ def check_seamless_loop(script: ScriptDocument) -> dict[str, Any]:
     return {"applicable": True, "passed": len(issues) == 0, "issues": issues}
 
 
-def check_anti_news_and_dangling_ending(script: ScriptDocument) -> dict[str, Any]:
-    """0-token Hard Linter blocking newspaper/Wikipedia style recitals and dangling TTS endings."""
+def load_channel_config(channel_id: str, project_root: Path = PROJECT_ROOT) -> dict[str, Any]:
+    """Load optional per-channel `channel.json` governance rules (returns {} if absent)."""
+    candidate = project_root / "01-skills-and-governance" / "channels" / channel_id / "channel.json"
+    if candidate.is_file():
+        return json.loads(candidate.read_text(encoding="utf-8"))
+    return {}
+
+
+def check_anti_news_and_dangling_ending(
+    script: ScriptDocument,
+    *,
+    project_root: Path = PROJECT_ROOT,
+) -> dict[str, Any]:
+    """0-token Hard Linter blocking newspaper/Wikipedia recitals, forbidden enumerations, and unwanted dangling endings."""
     issues: list[str] = []
+    ch_cfg = load_channel_config(script.channel_id, project_root=project_root)
+    allow_loop_bridge = bool(ch_cfg.get("allow_loop_bridge_ending", False))
     full_narration = " ".join(scene.text.strip() for scene in script.scenes)
 
     # 1. Block newspaper full time+date announcement (e.g. "lúc 19h15 ngày 25/12")
@@ -173,11 +187,9 @@ def check_anti_news_and_dangling_ending(script: ScriptDocument) -> dict[str, Any
         )
 
     # 2. Block dry consecutive standings points listing for > 2 teams (e.g. 3+ teams in a row)
-    # Check per-scene and across adjacent 2-scene windows for >= 3 distinct "<N> điểm" standings entries
     for idx in range(len(script.scenes)):
         window_text = " ".join(s.text.strip() for s in script.scenes[idx : idx + 2])
         pts_hits = POINTS_RECITAL_RE.findall(window_text)
-        # Exclude verdict phrases like "3 điểm" when checking standings recital (>= 10 points or >= 3 mentions)
         standings_pts = [
             m for m in pts_hits
             if int(re.search(r"\d+", m).group(0)) >= 4  # type: ignore[union-attr]
@@ -189,19 +201,84 @@ def check_anti_news_and_dangling_ending(script: ScriptDocument) -> dict[str, Any
             )
             break
 
-    # 3. Block dangling conjunction/preposition at the very end of the final scene (causes TTS cutoff)
-    last_text = script.scenes[-1].text.strip()
-    cleaned_last = re.sub(r"[^\w\s]+$", "", last_text, flags=re.UNICODE).strip()
-    last_tokens = re.findall(r"\S+", cleaned_last)
-    if last_tokens:
-        tail_word = last_tokens[-1].lower()
-        if tail_word in DANGLING_VI_END_WORDS:
-            issues.append(
-                f"Dangling ending violation: final narration ends on hanging word '{tail_word}', "
-                "which causes unnatural TTS cutoff. End on a complete grammatical thought."
-            )
+    # 3. Block forbidden enumeration phrases configured per channel (e.g. "thứ nhất / thứ hai / thứ ba" on dong_ta)
+    for phrase in ch_cfg.get("forbid_enumeration_phrases") or []:
+        p_str = str(phrase).strip()
+        if p_str and re.search(rf"(?<!\w){re.escape(p_str)}(?!\w)", full_narration, re.IGNORECASE | re.UNICODE):
+            issues.append(f"Forbidden enumeration phrase '{p_str}' detected in narration (use sharp tactical transitions).")
 
-    return {"passed": len(issues) == 0, "issues": issues}
+    # 4. Block dangling conjunction/preposition unless channel explicitly enables Seamless Loop bridge endings
+    if not allow_loop_bridge:
+        last_text = script.scenes[-1].text.strip()
+        cleaned_last = re.sub(r"[^\w\s]+$", "", last_text, flags=re.UNICODE).strip()
+        last_tokens = re.findall(r"\S+", cleaned_last)
+        if last_tokens:
+            tail_word = last_tokens[-1].lower()
+            if tail_word in DANGLING_VI_END_WORDS:
+                issues.append(
+                    f"Dangling ending violation: final narration ends on hanging word '{tail_word}', "
+                    "which causes unnatural TTS cutoff. End on a complete grammatical thought."
+                )
+
+    return {"passed": len(issues) == 0, "allow_loop_bridge": allow_loop_bridge, "issues": issues}
+
+
+def check_channel_hard_limits_and_choreography(
+    script: ScriptDocument,
+    raw_script: dict[str, Any],
+    *,
+    project_root: Path = PROJECT_ROOT,
+) -> dict[str, Any]:
+    """Enforce per-channel FAIL-hard text length limits and `dong_ta` motion choreography validator."""
+    issues: list[str] = []
+    ch_cfg = load_channel_config(script.channel_id, project_root=project_root)
+    limits = ch_cfg.get("hard_text_limits") or {}
+
+    if isinstance(limits, dict) and limits:
+        crowd_max = int(limits.get("crowd_text_max_chars", 0) or 0)
+        proof_max = int(limits.get("proof_headline_max_chars", 0) or 0)
+        badge_max_w = int(limits.get("conclusion_badge_max_words", 0) or 0)
+        badge_max_c = int(limits.get("conclusion_badge_max_chars", 0) or 0)
+        cta_max = int(limits.get("question_cta_max_chars", 0) or 0)
+
+        for idx, sc in enumerate(script.scenes):
+            dd = sc.display_data or {}
+            if crowd_max and dd.get("crowd_text") and len(str(dd["crowd_text"]).strip()) > crowd_max:
+                issues.append(
+                    f"Hard text limit FAIL ({sc.id}.crowd_text): {len(str(dd['crowd_text']).strip())} > {crowd_max} chars."
+                )
+            if proof_max and idx in (1, 2, 3):
+                hl = str(dd.get("headline") or sc.on_screen_text or "").strip()
+                if len(hl) > proof_max:
+                    issues.append(f"Hard text limit FAIL ({sc.id}.headline): {len(hl)} > {proof_max} chars.")
+            if dd.get("badge"):
+                b_txt = str(dd["badge"]).strip()
+                b_words = len(re.findall(r"\S+", b_txt))
+                if badge_max_w and b_words > badge_max_w:
+                    issues.append(f"Hard text limit FAIL ({sc.id}.badge): {b_words} words > {badge_max_w} words.")
+                if badge_max_c and len(b_txt) > badge_max_c:
+                    issues.append(f"Hard text limit FAIL ({sc.id}.badge): {len(b_txt)} > {badge_max_c} chars.")
+            if cta_max and dd.get("question_cta") and len(str(dd["question_cta"]).strip()) > cta_max:
+                issues.append(
+                    f"Hard text limit FAIL ({sc.id}.question_cta): {len(str(dd['question_cta']).strip())} > {cta_max} chars."
+                )
+
+    choreo_res: dict[str, Any] | None = None
+    if script.channel_id == "dong_ta":
+        validator_py = project_root / ".agents" / "skills" / "dong-ta-motion-director" / "scripts" / "validate_choreography.py"
+        if validator_py.is_file():
+            import importlib.util
+
+            spec = importlib.util.spec_from_file_location("dong_ta_validate_choreography", str(validator_py))
+            if spec and spec.loader:
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                hist_path = project_root / "_runtime" / "episodes" / "dong_ta" / "choreography_history.json"
+                choreo_res = mod.validate_choreography(raw_script, history_path=hist_path)
+                if choreo_res.get("status") != "PASSED":
+                    issues.extend(f"Choreography FAIL: {msg}" for msg in choreo_res.get("issues") or [])
+
+    return {"passed": len(issues) == 0, "choreography": choreo_res, "issues": issues}
 
 
 def load_channel_banned_words(channel_id: str, project_root: Path = PROJECT_ROOT) -> list[str]:
@@ -214,6 +291,11 @@ def load_channel_banned_words(channel_id: str, project_root: Path = PROJECT_ROOT
         data = json.loads(candidate.read_text(encoding="utf-8"))
         raw = data.get("banned_words") or []
         words.extend(str(w).strip() for w in raw if str(w).strip())
+    ch_cfg = load_channel_config(channel_id, project_root=project_root)
+    for w in ch_cfg.get("banned_words") or []:
+        ws = str(w).strip()
+        if ws and ws not in words:
+            words.append(ws)
     if channel_id == "football_reels_vi":
         for pw in FOOTBALL_POLICY_BANNED_WORDS:
             if pw not in words:
@@ -221,12 +303,27 @@ def load_channel_banned_words(channel_id: str, project_root: Path = PROJECT_ROOT
     return words
 
 
+def _collect_nested_strings(obj: Any, prefix: str) -> list[tuple[str, str]]:
+    out: list[tuple[str, str]] = []
+    if isinstance(obj, str):
+        out.append((prefix, obj))
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            if str(k) in {"motion_primitive", "card_type", "theme_id", "cover_variant", "sfx_cue"}:
+                continue
+            out.extend(_collect_nested_strings(v, f"{prefix}.{k}"))
+    elif isinstance(obj, list):
+        for i, item in enumerate(obj):
+            out.extend(_collect_nested_strings(item, f"{prefix}[{i}]"))
+    return out
+
+
 def check_banned_words(
     script: ScriptDocument,
     *,
     project_root: Path = PROJECT_ROOT,
 ) -> dict[str, Any]:
-    """Check title, thumbnail_text, caption_body, pinned_comment, and all scenes against banned_words."""
+    """Check title, thumbnail_text, caption_body, pinned_comment, display_data, and all scenes against banned_words."""
     banned = load_channel_banned_words(script.channel_id, project_root=project_root)
     if not banned:
         return {"checked_count": 0, "passed": True, "matches": []}
@@ -237,10 +334,14 @@ def check_banned_words(
         ("caption_body", script.caption_body or ""),
         ("pinned_comment", script.pinned_comment or ""),
     ]
+    if script.channel_payload:
+        fields.extend(_collect_nested_strings(script.channel_payload, "channel_payload"))
     for scene in script.scenes:
         fields.append((f"scenes[{scene.id}].text", scene.text or ""))
         if scene.on_screen_text:
             fields.append((f"scenes[{scene.id}].on_screen_text", scene.on_screen_text))
+        if scene.display_data:
+            fields.extend(_collect_nested_strings(scene.display_data, f"scenes[{scene.id}].display_data"))
 
     matches: list[dict[str, str]] = []
     for word in banned:
@@ -321,7 +422,7 @@ def evaluate_script(
         reasons.extend(loop_res["issues"])
 
     # 5. Anti-news & dangling ending Hard Linter
-    style_res = check_anti_news_and_dangling_ending(script)
+    style_res = check_anti_news_and_dangling_ending(script, project_root=project_root)
     if not style_res["passed"]:
         reasons.extend(style_res["issues"])
 
@@ -332,6 +433,11 @@ def evaluate_script(
             reasons.append(
                 f"Policy banned_words violation: found '{m['word']}' in {m['field']}."
             )
+
+    # 7. Per-channel hard text limits + dong_ta choreography validation
+    hard_res = check_channel_hard_limits_and_choreography(script, raw, project_root=project_root)
+    if not hard_res["passed"]:
+        reasons.extend(hard_res["issues"])
 
     status = "PASSED" if not reasons else "FAILED"
     report = {
@@ -348,6 +454,7 @@ def evaluate_script(
         "loop_check": loop_res,
         "style_linter": style_res,
         "banned_words_check": banned_res,
+        "hard_limits_and_choreography": hard_res,
         "warnings": warnings,
         "reasons": reasons,
     }

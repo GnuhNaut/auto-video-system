@@ -39,7 +39,7 @@ from aligner import check_audio_tail_integrity, tokenize_script_text  # noqa: E4
 from asset_factory import detect_internal_cuts, probe_video_info  # noqa: E402
 from audio_processor import load_audio_profile  # noqa: E402
 from models import AlignmentDocument, ScriptDocument, TimelineDocument  # noqa: E402
-from script_gate import load_channel_banned_words  # noqa: E402
+from script_gate import load_channel_banned_words, load_channel_config  # noqa: E402
 from timeline_builder import compute_exact_scene_spans  # noqa: E402
 
 SENTENCE_MERGE_RE = re.compile(r"(?:\.(?!\d)|[?!])\s+\S")
@@ -69,6 +69,11 @@ def _iter_display_strings(obj: Any, prefix: str = "") -> list[tuple[str, str]]:
         for k, v in obj.items():
             if k in {
                 "card_type",
+                "motion_primitive",
+                "theme_id",
+                "cover_variant",
+                "sfx_cue",
+                "pivot_word",
                 "highlight",
                 "accent",
                 "accent_tone",
@@ -108,11 +113,12 @@ def check_audio_integrity(
     alignment = AlignmentDocument.model_validate(json.loads(align_path.read_text(encoding="utf-8")))
     profile = load_audio_profile(script.channel_id, project_root=project_root)
     tail_pad_sec = float(profile.get("tail_pad_sec", 0.35))
+    min_tail_margin = 0.04 if str(profile.get("segment_mode") or "").lower() == "per_scene" else 0.20
 
     tail = check_audio_tail_integrity(
         wav_path,
         alignment,
-        min_tail_margin=0.20,
+        min_tail_margin=min_tail_margin,
         tail_pad_sec=tail_pad_sec,
         rms_window_sec=0.40,
         min_rms_dbfs=-45.0,
@@ -233,14 +239,23 @@ def check_footage_integrity(episode_dir: Path) -> dict[str, Any]:
     fps = float(timeline.fps)
     checked_clips = 0
 
+    ch_cfg = load_channel_config(script.channel_id)
+    forbid_led_ads = bool(ch_cfg.get("forbid_betting_led_ads", False))
+    led_blacklist = [str(x).upper() for x in (ch_cfg.get("betting_led_blacklist") or []) if str(x).strip()]
+
     for sc in timeline.scenes:
         entry = manifest_scenes.get(sc.scene_id) or {}
         a_type = entry.get("asset_type")
-        if script.channel_id == "football_reels_vi" and a_type != "footage":
-            issues.append(f"Scene '{sc.scene_id}' on football_reels_vi must be 'footage', got {a_type!r}.")
+        if script.channel_id in {"football_reels_vi", "dong_ta"} and a_type != "footage":
+            issues.append(f"Scene '{sc.scene_id}' on {script.channel_id} must be 'footage', got {a_type!r}.")
             continue
         if a_type != "footage":
             continue
+        meta_pre = entry.get("metadata") or {}
+        if forbid_led_ads and meta_pre.get("betting_led_detected"):
+            issues.append(
+                f"Scene '{sc.scene_id}' flagged for betting LED ad ({meta_pre.get('betting_led_match') or 'blacklist'})."
+            )
 
         checked_clips += 1
         clip_path = Path(str(entry.get("asset_path") or sc.asset_path))
@@ -271,6 +286,8 @@ def check_footage_integrity(episode_dir: Path) -> dict[str, Any]:
     return {
         "passed": len(issues) == 0,
         "checked_clips": checked_clips,
+        "forbid_betting_led_ads": forbid_led_ads,
+        "betting_led_blacklist_count": len(led_blacklist),
         "issues": issues,
     }
 
@@ -278,7 +295,7 @@ def check_footage_integrity(episode_dir: Path) -> dict[str, Any]:
 def check_cover_sharpness(episode_dir: Path) -> dict[str, Any]:
     """Gate 5: cover_bg.png native width >= 1080px and cover_final.png hash differs from all qa_frames."""
     script = ScriptDocument.model_validate(json.loads((episode_dir / "script.json").read_text(encoding="utf-8")))
-    need_cover = script.channel_id == "football_reels_vi" or bool(script.cover_data)
+    need_cover = script.channel_id in {"football_reels_vi", "dong_ta"} or bool(script.cover_data)
     if not need_cover:
         return {"passed": True, "applicable": False, "issues": []}
 
@@ -323,14 +340,18 @@ def check_layout_ergonomics(episode_dir: Path) -> dict[str, Any]:
     if script.aspect_ratio == "9:16":
         if (timeline.width, timeline.height) != (1080, 1920):
             issues.append(f"9:16 timeline dimensions {timeline.width}x{timeline.height} != 1080x1920.")
-        # Contract bounds for EditorialFootball v2.1: center_data top=34%, maxHeight=26% -> [34%, 60%]
-        # Subtitle band bottom=340px (height ~192px) -> [72%, 82.3%] within [72%, 85%]
-        center_top_pct, center_bottom_pct = 34.0, 60.0
-        sub_top_pct, sub_bottom_pct = 75.0, 85.0
-        if center_top_pct < 28.0:
-            issues.append(f"center_data top ({center_top_pct}%) violates forbidden top zone (< 28%).")
-        if center_bottom_pct >= sub_top_pct:
-            issues.append(f"center_data bottom ({center_bottom_pct}%) overlaps subtitle band ({sub_top_pct}%).")
+        if script.channel_id == "dong_ta":
+            center_top_pct, center_bottom_pct = 23.0, 54.0
+            sub_top_pct, sub_bottom_pct = 74.0, 85.0
+            if center_bottom_pct >= sub_top_pct:
+                issues.append(f"dong_ta stage bottom ({center_bottom_pct}%) overlaps subtitle band ({sub_top_pct}%).")
+        else:
+            center_top_pct, center_bottom_pct = 34.0, 60.0
+            sub_top_pct, sub_bottom_pct = 75.0, 85.0
+            if center_top_pct < 28.0:
+                issues.append(f"center_data top ({center_top_pct}%) violates forbidden top zone (< 28%).")
+            if center_bottom_pct >= sub_top_pct:
+                issues.append(f"center_data bottom ({center_bottom_pct}%) overlaps subtitle band ({sub_top_pct}%).")
         zone_summary = {
             "aspect_ratio": "9:16",
             "center_data_band_pct": [center_top_pct, center_bottom_pct],
@@ -514,12 +535,19 @@ def generate_motion_strip_from_frames(frame_paths: list[tuple[str, Path]], out_p
     return out_path
 
 
-def generate_ergonomics_overlay(frame_paths: list[tuple[str, Path]], out_path: Path, *, aspect_ratio: str = "9:16") -> Path | None:
-    """Draw Golden Zone [34%-60%], Subtitle Band [75%-85%], and Reels forbidden UI zones onto 2 center_data stills."""
+def generate_ergonomics_overlay(
+    frame_paths: list[tuple[str, Path]],
+    out_path: Path,
+    *,
+    aspect_ratio: str = "9:16",
+    stage_band_pct: tuple[float, float] = (34.0, 60.0),
+) -> Path | None:
+    """Draw Graphic Stage Zone, Subtitle Band [75%-85%], and Reels forbidden UI zones onto 2 stills."""
     valid = [(lbl, p) for lbl, p in frame_paths if p.is_file()]
     if not valid:
         return None
 
+    st_top, st_bot = stage_band_pct[0] / 100.0, stage_band_pct[1] / 100.0
     annotated: list[Image.Image] = []
     for lbl, p in valid:
         with Image.open(p) as im:
@@ -529,15 +557,12 @@ def generate_ergonomics_overlay(frame_paths: list[tuple[str, Path]], out_path: P
         d = ImageDraw.Draw(overlay)
 
         if aspect_ratio == "9:16":
-            # Red forbidden Reels UI zones
             d.rectangle([0, 0, w, int(h * 0.16)], fill=(225, 29, 72, 65), outline=(225, 29, 72, 220), width=4)
             d.rectangle([0, int(h * 0.85), w, h], fill=(225, 29, 72, 65), outline=(225, 29, 72, 220), width=4)
             d.rectangle([int(w * 0.87), int(h * 0.50), w, int(h * 0.85)], fill=(225, 29, 72, 75), outline=(225, 29, 72, 220), width=3)
-            # Golden Zone [34% - 60%]
-            d.rectangle([52, int(h * 0.34), w - 52, int(h * 0.60)], fill=(250, 204, 21, 30), outline=(250, 204, 21, 240), width=6)
-            # Subtitle Zone [75% - 85%]
+            d.rectangle([52, int(h * st_top), w - 52, int(h * st_bot)], fill=(250, 204, 21, 24), outline=(250, 204, 21, 240), width=6)
             d.rectangle([60, int(h * 0.75), w - 60, int(h * 0.85)], fill=(56, 189, 248, 30), outline=(56, 189, 248, 240), width=5)
-            d.text((64, int(h * 0.34) - 26), f"{lbl} | GOLDEN ZONE 34%-60%", fill=(250, 204, 21, 255))
+            d.text((64, int(h * st_top) - 26), f"{lbl} | STAGE ZONE {int(stage_band_pct[0])}%-{int(stage_band_pct[1])}%", fill=(250, 204, 21, 255))
             d.text((64, int(h * 0.75) - 24), "SUBTITLE ZONE 75%-85%", fill=(56, 189, 248, 255))
             d.text((24, 24), "REELS TOP UI FORBIDDEN (0%-16%)", fill=(255, 255, 255, 255))
             d.text((24, int(h * 0.86)), "REELS CAPTION FORBIDDEN (85%-100%)", fill=(255, 255, 255, 255))

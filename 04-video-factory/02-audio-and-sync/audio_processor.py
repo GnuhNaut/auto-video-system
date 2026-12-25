@@ -253,6 +253,130 @@ def _mix_verdict_thud_at_time(
         wf.writeframes(pcm.tobytes())
 
 
+def ensure_dong_ta_sfx(
+    project_root: Path = PROJECT_ROOT,
+    *,
+    sample_rate: int = 48000,
+) -> dict[str, Path]:
+    """Ensure the 4 clean broadcast micro-SFX WAVs for `dong_ta` exist in `_runtime/media-library/sfx/`."""
+    sfx_dir = project_root / "_runtime" / "media-library" / "sfx"
+    sfx_dir.mkdir(parents=True, exist_ok=True)
+    paths = {
+        "whoosh": sfx_dir / "dong_ta_whoosh.wav",
+        "slash": sfx_dir / "dong_ta_slash.wav",
+        "tick": sfx_dir / "dong_ta_tick.wav",
+        "thud": sfx_dir / "dong_ta_thud.wav",
+    }
+    if all(p.is_file() and p.stat().st_size > 2000 for p in paths.values()):
+        return paths
+
+    rng = np.random.default_rng(42)
+
+    def _save(p: Path, mono: np.ndarray) -> None:
+        if p.is_file() and p.stat().st_size > 2000:
+            return
+        peak = float(np.max(np.abs(mono))) or 1.0
+        norm = (mono / peak) * 0.85
+        stereo = np.stack([norm, norm], axis=1)
+        pcm = np.clip(stereo * 32767.0, -32767.0, 32767.0).astype("<i2")
+        with wave.open(str(p), "wb") as wf:
+            wf.setnchannels(2)
+            wf.setsampwidth(2)
+            wf.setframerate(sample_rate)
+            wf.writeframes(pcm.tobytes())
+
+    # 1. whoosh (0.22s filtered sweep)
+    n = int(0.22 * sample_rate)
+    t = np.arange(n, dtype=np.float64) / sample_rate
+    w_noise = rng.standard_normal(n)
+    env = np.sin(math.pi * (t / 0.22)) ** 1.4
+    _save(paths["whoosh"], _one_pole_lowpass(w_noise, 1400.0, sample_rate) * env)
+
+    # 2. slash (0.18s crisp snap/brush)
+    n = int(0.18 * sample_rate)
+    t = np.arange(n, dtype=np.float64) / sample_rate
+    s_noise = rng.standard_normal(n)
+    s_env = np.minimum(1.0, t / 0.006) * np.exp(-t * 24.0)
+    sweep = np.sin(2.0 * math.pi * (1200.0 * t - 3200.0 * (t**2))) * np.exp(-t * 32.0) * 0.45
+    _save(paths["slash"], (_one_pole_lowpass(s_noise, 2600.0, sample_rate) + sweep) * s_env)
+
+    # 3. tick (0.09s tight electronic click)
+    n = int(0.09 * sample_rate)
+    t = np.arange(n, dtype=np.float64) / sample_rate
+    tick = (np.sin(2.0 * math.pi * 1650.0 * t) * 0.7 + np.sin(2.0 * math.pi * 3300.0 * t) * 0.3) * np.minimum(1.0, t / 0.002) * np.exp(-t * 65.0)
+    _save(paths["tick"], tick)
+
+    # 4. thud (0.30s 62Hz sub-bass)
+    n = int(0.30 * sample_rate)
+    t = np.arange(n, dtype=np.float64) / sample_rate
+    phase = 2.0 * math.pi * (62.0 * t + 5.0 * 0.05 * (1.0 - np.exp(-t / 0.05)))
+    thud = np.sin(phase) * np.minimum(1.0, t / 0.006) * np.exp(-t * 13.5)
+    _save(paths["thud"], thud)
+    return paths
+
+
+def _concat_many_wavs_with_gap(
+    wav_paths: list[Path],
+    gap_sec: float,
+    out_wav: Path,
+) -> list[dict[str, float]]:
+    """Concatenate processed 48kHz stereo WAVs with exact `gap_sec` silence between segments, returning exact timings."""
+    if not wav_paths:
+        raise ValueError("wav_paths must not be empty")
+    chunks: list[np.ndarray] = []
+    timings: list[dict[str, float]] = []
+    sr_ref = 48000
+    nch_ref = 2
+    cursor_sec = 0.0
+
+    for idx, wp in enumerate(wav_paths):
+        with wave.open(str(wp), "rb") as wf:
+            sr = wf.getframerate()
+            nch = wf.getnchannels()
+            raw = wf.readframes(wf.getnframes())
+        if idx == 0:
+            sr_ref, nch_ref = sr, nch
+        arr = np.frombuffer(raw, dtype="<i2").reshape(-1, nch)
+        dur = len(arr) / float(sr)
+        timings.append({"start_sec": round(cursor_sec, 4), "duration_sec": round(dur, 4)})
+        chunks.append(arr)
+        cursor_sec += dur
+        if idx < len(wav_paths) - 1 and gap_sec > 0.0:
+            gap_n = int(round(gap_sec * sr_ref))
+            chunks.append(np.zeros((gap_n, nch_ref), dtype="<i2"))
+            cursor_sec += gap_n / float(sr_ref)
+
+    merged = np.concatenate(chunks, axis=0)
+    out_wav.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(out_wav), "wb") as wf:
+        wf.setnchannels(nch_ref)
+        wf.setsampwidth(2)
+        wf.setframerate(sr_ref)
+        wf.writeframes(merged.tobytes())
+    return timings
+
+
+def _find_pivot_timestamp_sec(
+    script: ScriptDocument,
+    alignment: Any,
+) -> float | None:
+    """Locate the exact spoken start timestamp of Beat 1's `display_data.pivot_word` (e.g. 'Nhưng')."""
+    if not script.scenes:
+        return None
+    dd0 = script.scenes[0].display_data or {}
+    pivot_word = str(dd0.get("pivot_word") or "").strip().lower()
+    if not pivot_word:
+        return None
+    beat1_len = len(tokenize_script_text(script.scenes[0].text))
+    search_slice = alignment.words[: max(1, min(len(alignment.words), beat1_len + 2))]
+    norm_pivot = re.sub(r"[^\w]+", "", pivot_word, flags=re.UNICODE)
+    for w in search_slice:
+        norm_w = re.sub(r"[^\w]+", "", w.word.lower(), flags=re.UNICODE)
+        if norm_w == norm_pivot:
+            return round(float(w.start), 4)
+    return None
+
+
 def _concat_wavs_with_pause(wav_a: Path, wav_b: Path, pause_sec: float, out_wav: Path) -> Path:
     """Concatenate two WAV files cleanly with an exact `pause_sec` digital silence gap via FFmpeg."""
     ffmpeg_bin = shutil.which("ffmpeg")
@@ -434,6 +558,8 @@ def run_audio_sync_stage(
     trim_leading_only = bool(audio_profile.get("trim_leading_silence_only", True))
     tail_pad_sec = float(audio_profile.get("tail_pad_sec", 0.35))
     verdict_pause_sec = float(audio_profile.get("verdict_pause_sec", 0.0))
+    segment_mode = str(audio_profile.get("segment_mode") or "single_track").strip().lower()
+    segment_gap_sec = float(audio_profile.get("segment_gap_sec", 0.10))
 
     if str(audio_profile.get("bgm_mode") or "").lower() == "sports_pulse":
         ensure_sports_pulse_bgm(project_root)
@@ -446,56 +572,111 @@ def run_audio_sync_stage(
     srt_path = episode_dir / "output" / f"{script.episode_id}.srt"
     deadair_json = episode_dir / "deadair_report.json"
 
-    # Insert an exact dramatic pause before the first `is_verdict: true` scene when configured
+    segment_timings: list[dict[str, Any]] = []
     verdict_idx = next((i for i, sc in enumerate(script.scenes) if sc.is_verdict and i > 0), None)
-    if verdict_idx is not None and verdict_pause_sec > 0.01:
-        pre_text = " ".join(s.text.strip() for s in script.scenes[:verdict_idx])
-        post_text = " ".join(s.text.strip() for s in script.scenes[verdict_idx:])
+
+    if segment_mode == "per_scene":
+        # 5-Segment WAV + Exact Duration mode (used by `dong_ta`):
+        # Synthesize each beat individually -> leading-only silence trim (ZERO `areverse`) -> loudnorm -> concat with gap
+        seg_clean_paths: list[Path] = []
+        tts_info: dict[str, Any] = {}
         with tempfile.TemporaryDirectory() as tmp_d:
-            part_a = Path(tmp_d) / "part_a.wav"
-            part_b = Path(tmp_d) / "part_b.wav"
-            tts_info = synthesize_speech(
-                pre_text,
-                part_a,
-                channel_id=script.channel_id,
-                language=script.language,
-                mode_override=tts_mode,
-                project_root=project_root,
+            tmp_root = Path(tmp_d)
+            lufs_vals: list[float] = []
+            tp_vals: list[float] = []
+            for idx, sc in enumerate(script.scenes):
+                seg_raw = tmp_root / f"seg_{idx:02d}_raw.wav"
+                seg_clean = assets_dir / f"{idx + 1:02d}_{sc.id}.wav"
+                info = synthesize_speech(
+                    sc.text.strip(),
+                    seg_raw,
+                    channel_id=script.channel_id,
+                    language=script.language,
+                    mode_override=tts_mode,
+                    project_root=project_root,
+                )
+                if idx == 0:
+                    tts_info = dict(info)
+                seg_tail = tail_pad_sec if idx == len(script.scenes) - 1 else 0.05
+                m_seg = process_voice_audio(
+                    seg_raw,
+                    seg_clean,
+                    aspect_ratio=script.aspect_ratio,
+                    target_lufs=target_lufs,
+                    true_peak_dbtp=true_peak_dbtp,
+                    lra=lra,
+                    sample_rate=sample_rate,
+                    channels=channels,
+                    speech_rate=speech_rate,
+                    trim_leading_silence_only=trim_leading_only,
+                    tail_pad_sec=seg_tail,
+                )
+                lufs_vals.append(m_seg.integrated_lufs)
+                tp_vals.append(m_seg.true_peak_dbtp)
+                seg_clean_paths.append(seg_clean)
+            raw_timings = _concat_many_wavs_with_gap(seg_clean_paths, segment_gap_sec, clean_wav)
+            shutil.copy2(clean_wav, raw_wav)
+            for sc, tm in zip(script.scenes, raw_timings):
+                segment_timings.append({"scene_id": sc.id, **tm})
+            metrics = AudioMetrics(
+                integrated_lufs=round(sum(lufs_vals) / max(1, len(lufs_vals)), 2),
+                true_peak_dbtp=round(max(tp_vals) if tp_vals else true_peak_dbtp, 2),
+                duration_sec=_wav_duration(clean_wav),
+                metadata_stripped=True,
             )
-            synthesize_speech(
-                post_text,
-                part_b,
-                channel_id=script.channel_id,
-                language=script.language,
-                mode_override=tts_mode,
-                project_root=project_root,
-            )
-            _concat_wavs_with_pause(part_a, part_b, verdict_pause_sec, raw_wav)
-            tts_info["output_wav"] = str(raw_wav)
-            tts_info["verdict_pause_sec"] = verdict_pause_sec
+            tts_info["output_wav"] = str(clean_wav)
+            tts_info["segment_mode"] = "per_scene"
     else:
-        tts_info = synthesize_speech(
-            full_text,
+        # Insert an exact dramatic pause before the first `is_verdict: true` scene when configured
+        if verdict_idx is not None and verdict_pause_sec > 0.01:
+            pre_text = " ".join(s.text.strip() for s in script.scenes[:verdict_idx])
+            post_text = " ".join(s.text.strip() for s in script.scenes[verdict_idx:])
+            with tempfile.TemporaryDirectory() as tmp_d:
+                part_a = Path(tmp_d) / "part_a.wav"
+                part_b = Path(tmp_d) / "part_b.wav"
+                tts_info = synthesize_speech(
+                    pre_text,
+                    part_a,
+                    channel_id=script.channel_id,
+                    language=script.language,
+                    mode_override=tts_mode,
+                    project_root=project_root,
+                )
+                synthesize_speech(
+                    post_text,
+                    part_b,
+                    channel_id=script.channel_id,
+                    language=script.language,
+                    mode_override=tts_mode,
+                    project_root=project_root,
+                )
+                _concat_wavs_with_pause(part_a, part_b, verdict_pause_sec, raw_wav)
+                tts_info["output_wav"] = str(raw_wav)
+                tts_info["verdict_pause_sec"] = verdict_pause_sec
+        else:
+            tts_info = synthesize_speech(
+                full_text,
+                raw_wav,
+                channel_id=script.channel_id,
+                language=script.language,
+                mode_override=tts_mode,
+                project_root=project_root,
+            )
+
+        metrics = process_voice_audio(
             raw_wav,
-            channel_id=script.channel_id,
-            language=script.language,
-            mode_override=tts_mode,
-            project_root=project_root,
+            clean_wav,
+            aspect_ratio=script.aspect_ratio,
+            target_lufs=target_lufs,
+            true_peak_dbtp=true_peak_dbtp,
+            lra=lra,
+            sample_rate=sample_rate,
+            channels=channels,
+            speech_rate=speech_rate,
+            trim_leading_silence_only=trim_leading_only,
+            tail_pad_sec=tail_pad_sec,
         )
 
-    metrics = process_voice_audio(
-        raw_wav,
-        clean_wav,
-        aspect_ratio=script.aspect_ratio,
-        target_lufs=target_lufs,
-        true_peak_dbtp=true_peak_dbtp,
-        lra=lra,
-        sample_rate=sample_rate,
-        channels=channels,
-        speech_rate=speech_rate,
-        trim_leading_silence_only=trim_leading_only,
-        tail_pad_sec=tail_pad_sec,
-    )
     alignment = align_audio(
         clean_wav,
         full_text,
@@ -504,9 +685,59 @@ def run_audio_sync_stage(
         engine_override=whisper_engine,
     )
 
-    # Mix single subtle 58Hz sub-thud (-18 dB) exactly once at the start of the `is_verdict: true` scene
+    pivot_sec = _find_pivot_timestamp_sec(script, alignment)
+    sfx_events_mixed: list[dict[str, Any]] = []
+
+    # Frame-Synced Micro-SFX Choreography (e.g. `dong_ta`: slash at pivotFrame, whoosh/tick at Beats 2-4, thud at Beat 5)
+    if str(audio_profile.get("sfx_events_mode") or "").lower() == "choreography" and bool(
+        audio_profile.get("enable_sfx", False)
+    ):
+        sfx_map = ensure_dong_ta_sfx(project_root)
+        # 1. Slash right at Beat 1 pivot_word
+        if pivot_sec is not None:
+            _mix_verdict_thud_at_time(clean_wav, sfx_map["slash"], start_sec=pivot_sec, gain_db=-19.0)
+            sfx_events_mixed.append({"sfx": "dong_ta_slash", "time_sec": pivot_sec, "gain_db": -19.0})
+        # 2. Beats 2-4 micro-SFX (whoosh or tick) & Beat 5 thud
+        cursor_tok = 0
+        for idx, sc in enumerate(script.scenes):
+            tok_n = max(1, len(tokenize_script_text(sc.text)))
+            sc_start = (
+                float(segment_timings[idx]["start_sec"])
+                if idx < len(segment_timings)
+                else (float(alignment.words[min(cursor_tok, len(alignment.words) - 1)].start) if alignment.words else 0.0)
+            )
+            cursor_tok += tok_n
+            if idx == 0:
+                continue
+            dd = sc.display_data or {}
+            prim = str(dd.get("motion_primitive") or "").lower()
+            cue = str(dd.get("sfx_cue") or "").lower()
+            if idx == len(script.scenes) - 1 or prim == "verdict_stamp" or sc.is_verdict:
+                _mix_verdict_thud_at_time(clean_wav, sfx_map["thud"], start_sec=sc_start, gain_db=-19.0)
+                sfx_events_mixed.append({"sfx": "dong_ta_thud", "time_sec": round(sc_start, 4), "gain_db": -19.0})
+            else:
+                pick = "tick" if (cue == "tick" or prim in {"odometer_stat", "form_radar"}) else "whoosh"
+                _mix_verdict_thud_at_time(clean_wav, sfx_map[pick], start_sec=sc_start, gain_db=-22.0)
+                sfx_events_mixed.append({"sfx": f"dong_ta_{pick}", "time_sec": round(sc_start, 4), "gain_db": -22.0})
+
+        # Persist exact choreography timing metadata for Remotion (`pivot_sec`, `segment_timings`)
+        (episode_dir / "audio_choreography.json").write_text(
+            json.dumps(
+                {
+                    "pivot_sec": pivot_sec,
+                    "segment_timings": segment_timings,
+                    "sfx_events_mixed": sfx_events_mixed,
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+
+    # Mix single subtle 58Hz sub-thud (-18 dB) for standard channels (e.g. football_reels_vi)
     verdict_thud_sec: float | None = None
-    if verdict_idx is not None:
+    if verdict_idx is not None and str(audio_profile.get("sfx_events_mode") or "").lower() != "choreography":
         thud_wav = ensure_verdict_sub_thud(project_root)
         pre_token_count = sum(max(1, len(tokenize_script_text(s.text))) for s in script.scenes[:verdict_idx])
         if 0 < pre_token_count < len(alignment.words):
@@ -521,12 +752,18 @@ def run_audio_sync_stage(
             gain_db=verdict_thud_db,
         )
 
+    min_margin = 0.04 if segment_mode == "per_scene" else 0.20
     tail_check = check_audio_tail_integrity(
         clean_wav,
         alignment,
+        min_tail_margin=min_margin,
         tail_pad_sec=tail_pad_sec,
     )
-    export_srt_from_alignment(alignment, srt_path)
+    sub_range = audio_profile.get("subtitle_words_range")
+    if isinstance(sub_range, list) and len(sub_range) == 2:
+        export_srt_from_alignment(alignment, srt_path, min_words=int(sub_range[0]), max_words=int(sub_range[1]))
+    else:
+        export_srt_from_alignment(alignment, srt_path)
     deadair = run_deadair_report(srt_path, deadair_json)
 
     return {
@@ -540,6 +777,9 @@ def run_audio_sync_stage(
         "audio_metrics": metrics.model_dump(),
         "tail_integrity": tail_check,
         "verdict_thud_sec": verdict_thud_sec,
+        "pivot_sec": pivot_sec,
+        "segment_timings": segment_timings,
+        "sfx_events_mixed": sfx_events_mixed,
     }
 
 

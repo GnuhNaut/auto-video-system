@@ -3,6 +3,8 @@ import { Composition, type CalculateMetadataFunction } from "remotion";
 import { MainVideo } from "./templates/_template/MainVideo";
 import { EditorialFootball } from "./templates/football_reels_vi/EditorialFootball";
 import { FootballCover } from "./templates/football_reels_vi/FootballCover";
+import { DongTaMain } from "./templates/dong_ta/DongTaMain";
+import { DongTaCover } from "./templates/dong_ta/DongTaCover";
 import type { AutoVideoProps } from "./types";
 
 /**
@@ -13,6 +15,7 @@ import type { AutoVideoProps } from "./types";
 export const TEMPLATE_REGISTRY: Record<string, React.FC<AutoVideoProps>> = {
   _template: MainVideo,
   football_reels_vi: EditorialFootball,
+  dong_ta: DongTaMain,
 };
 
 export const ChannelRouter: React.FC<AutoVideoProps> = (props) => {
@@ -115,6 +118,25 @@ export const RemotionRoot: React.FC = () => {
       <Composition
         id="FootballCover"
         component={FootballCover}
+        durationInFrames={1}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={defaultProps}
+      />
+      <Composition
+        id="DongTaMain"
+        component={DongTaMain}
+        durationInFrames={150}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={defaultProps}
+        calculateMetadata={calculateMetadata}
+      />
+      <Composition
+        id="DongTaCover"
+        component={DongTaCover}
         durationInFrames={1}
         fps={30}
         width={1080}

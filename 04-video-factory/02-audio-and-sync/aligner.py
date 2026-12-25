@@ -248,6 +248,12 @@ VI_LOCKED_COMPOUNDS: frozenset[str] = frozenset(
         "phản công",
         "lượt đi",
         "tỷ số",
+        "trung bình",
+        "quật ngã",
+        "sạch lưới",
+        "sân nhà",
+        "nhì bảng",
+        "hàng công",
     }
 )
 
@@ -602,10 +608,15 @@ def export_srt_from_alignment(
     alignment: AlignmentDocument,
     output_srt: Path,
     words_per_cue: int = 6,
+    *,
+    min_words: int = 4,
+    max_words: int | None = None,
 ) -> Path:
-    """Export punctuation-first .srt subtitles (4-6 words/cue, 0 merged sentences, tail locked to duration_sec)."""
+    """Export punctuation-first .srt subtitles (channel-configured word count, 0 merged sentences, tail locked)."""
     output_srt.parent.mkdir(parents=True, exist_ok=True)
-    chunks = chunk_words_punctuation_first(alignment.words, min_words=4, max_words=max(4, min(6, words_per_cue)))
+    hi = max_words if max_words is not None else max(4, min(6, words_per_cue))
+    lo = max(2, min(min_words, hi))
+    chunks = chunk_words_punctuation_first(alignment.words, min_words=lo, max_words=hi)
 
     blocks: list[str] = []
     for cue_idx, chunk in enumerate(chunks, start=1):

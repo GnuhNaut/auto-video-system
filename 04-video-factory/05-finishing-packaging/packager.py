@@ -377,8 +377,11 @@ def run_finishing_stage(
     final_srt = out_dir / f"{slug}.srt"
 
     bgm_path = Path(timeline.bgm_path) if timeline.bgm_path else None
+    bgm_file = str(audio_profile.get("bgm_file") or "").strip()
     bgm_mode = str(audio_profile.get("bgm_mode") or "ambient").lower()
-    if bgm_mode == "sports_pulse":
+    if bgm_file and (project_root / "_runtime" / "media-library" / "bgm" / bgm_file).is_file():
+        bgm_path = project_root / "_runtime" / "media-library" / "bgm" / bgm_file
+    elif bgm_mode == "sports_pulse":
         bgm_path = ensure_sports_pulse_bgm(project_root)
     elif bgm_path is None or not bgm_path.is_file():
         default_bgm = project_root / "_runtime" / "media-library" / "bgm" / "ambient_pad.wav"

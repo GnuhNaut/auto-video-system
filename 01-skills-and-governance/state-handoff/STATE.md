@@ -1,27 +1,26 @@
 # STATE HANDOFF — `auto-video-system`
 
-Cập nhật lần cuối: 2026-12-24 (**Hoàn tất `v2.2` — Polish Pass: Zero-Lag Reveals, Vietnamese Compound-Word Subtitle Lock, Cover Diacritic Padding, 58Hz Verdict Sub-Thud, Clean `metadata.json` & Mood-Matched Footage**)
+Cập nhật lần cuối: 2026-12-25 (**Hoàn tất `dong_ta` Dynamic SVG Motion Graphic Engine, 4 Visual Themes, 8 Motion Primitives, Micro-SFX Choreography, Native Skill `dong-ta-motion-director` & Tập trình diễn `ep_newcastle_mancity_v1`**)
 
 ## 1. Đã xong
-- **Bỏ trễ khung đen rỗng & tăng cỡ chữ tối thiểu (`BroadcastMotion.tsx`, `EditorialFootball.tsx`):**
-  - `EditorialReveal` bắt đầu hiện ngay từ `frame 0` (`opacity` 5 frames, stagger tối đa `2 frames`, đồng bộ với độ mờ khung thẻ `CenterDataCard` nên không bao giờ xuất hiện khung đen trống trơn ở `+0f`).
-  - Khóa cỡ chữ tối thiểu `>= 26px` cho mọi nhãn/dòng phụ trong thẻ `center_data` và `30px` cho dòng kết luận trong `ScoreSlamCard`; cảnh `s02` đổi dòng phụ thành `"CÁI BẪY CỬA TRÊN HÀNG ĐẪY"` khớp 100% lời thoại.
-- **Khóa chống tách đôi từ ghép tiếng Việt trong phụ đề (`aligner.py`, `timeline_builder.py`):**
-  - Thêm `is_locked_vi_pair` & tối ưu hóa phân đoạn theo quy hoạch động trong `chunk_words_punctuation_first`: không cắt giữa 2 từ viết hoa liền nhau (`Hàng Đẫy`, `Bắc Ninh`, `Nam Định`, `Quang Hải`, `Leo Artur`, `Hải Huy`, `Văn Công`) và không tách đôi 14 cụm 2 âm tiết tiếng Việt cố định (`tân binh`, `cựu binh`, `thế trận`, `cách biệt`, `sân khách`, `ngôi đầu`, `nổ súng`, `hai đội`, `cửa trên`, `vượt rào`, `hàng thủ`, `phản công`, `lượt đi`, `tỷ số`), giữ 4–6 từ/nhịp ưu tiên dấu câu.
-- **Sửa ảnh bìa chạm dấu & cân lại trọng tâm (`FootballCover.tsx`):**
-  - Tăng padding trên thanh đỏ `headline_accent` (`padding: "16px 40px 10px"`, `lineHeight: 1.05`) giúp dấu tiếng Việt (`5 BÀN`) nằm gọn hoàn toàn trong khung đỏ; hạ trọng tâm cụm chữ + subhead xuống `top: 49% -> bottom: 10%` loại bỏ khoảng đen thừa phía dưới.
-- **Phát âm mượt & 1 nhịp bass trầm duy nhất lúc chốt tỷ số (`pronunciation-map.json`, `audio-profile.json`, `audio_processor.py`):**
-  - Bỏ dấu gạch nối trong tên riêng (`Polking -> Pôn king`, `Leo Artur -> Lê ô Ác tua`, `Brenner -> Bren nơ`, `Raphael Santos -> Ra pha en San tốt`).
-  - Sinh `_runtime/media-library/sfx/verdict_sub_thud.wav` (0.35s, sóng sine 58Hz giảm nhanh) và trộn đúng 1 lần duy nhất ở `-18 dB` ngay đầu cảnh `is_verdict: true` kèm khoảng nghỉ `0.12s`.
-- **Vá `metadata.json` sạch 100% (`packager.py`):**
-  - Khi `script.caption_body` khác rỗng, dùng trực tiếp `caption_body` + hashtag cho cả `output/facebook_post.txt` lẫn `metadata.json["description"]`, loại bỏ hoàn toàn 4 gạch đầu dòng cũ.
-- **Khớp cảm xúc footage & chiều sâu lập luận (`models.py`, `dossier-template.json`, `topic_dossier.json`, `script.json`):**
-  - Bổ sung trường bắt buộc `form_evidence` vào `dossier-template.json` & `topic_dossier.json`, thêm `shot_mood` vào `ScriptScene` (đã đồng bộ `.schema.json`).
-  - Render lại `ep_cahn_bacninh_v2` với `s01` pha tranh chấp/đi bóng căng thẳng (CAHN #30), `s07` bổ sung dẫn chứng xác thực Bắc Ninh mới âm 3 bàn sau 12 vòng, `s08` pha dứt điểm thẳng khung thành.
-  - Đạt **7/7 cổng `qa_report.json` PASSED** (`35.247s`, `-14.02 LUFS`, `max_sync_drift=0.0133s`, 0 lỗi tách từ ghép trong 33 nhịp `.srt`), `npx tsc --noEmit` exit `0`, `pytest -q` **58 passed**, `python scripts/janitor.py --check` **CLEAN GATE PASSED**.
+- **Thư viện Motion Remotion, Tài sản cục bộ & Native Agent Skills:**
+  - Cài khớp version `4.0.551`: `@remotion/paths`, `@remotion/shapes`, `@remotion/noise` trong `remotion-app/`.
+  - Tách 100% tài sản khỏi `fairuse` sang `_runtime/media-library/{branding/dong_ta, bgm, badges/dong_ta, sfx}/` (gồm `dong_ta_avatar.jpg`, `dong_ta_sports_bgm.wav`, logo CLB `inter_milan`, `lazio`, `chelsea`, `aston_villa`, `newcastle_united`, `man_city`, và 4 micro-SFX sạch `dong_ta_{whoosh,slash,tick,thud}.wav`).
+  - Ban hành Native Skill `.agents/skills/dong-ta-motion-director/` (`SKILL.md` + `scripts/validate_choreography.py`), `.agents/rules/dong-ta.md` (Glob-scoped), và `.agents/workflows/produce-dong-ta.md` (`/produce-dong-ta`).
+  - Tách ranh giới 4 dòng đầu trong `football_reels_vi/voice.md` (chấm dứt trùng lặp mô-típ `"Số đông nghĩ..."`).
+- **Hồ sơ kênh `dong_ta` & Nâng cấp lõi đa kênh (0 Regression cho `football_reels_vi`):**
+  - Tạo đủ bộ cấu hình tại `01-skills-and-governance/channels/dong_ta/` (`channel.json`, `brand-dna.json`, `voice-config.json` trỏ giọng `Nhật Phong - Nam - Miền Bắc.wav`, `audio-profile.json`, `pronunciation-map.json`, `voice.md`, `seo-template.json`, `dossier-template.json`, `DESIGN_DOSSIER.md`).
+  - Nâng cấp `models.py` (`channel_payload`), `script_gate.py` (`allow_loop_bridge_ending`, `hard_text_limits` FAIL cứng, cấm `"Thứ nhất/hai/ba"`, cấm lộ phiên âm TTS, gọi `validate_choreography.py`), `audio_processor.py` (`segment_mode: "per_scene"` bỏ `areverse`, tính `pivot_sec`, trộn frame-synced micro-SFX), `aligner.py` (+6 cụm từ ghép khóa phụ đề), `timeline_builder.py`, `render_runner.py` (`/branding/`, `DongTaCover`, `pivotFrame`, `qa_motion_strip` tại `pivotFrame`), `qa_validator.py` (cấu hình safe zone theo kênh & `forbid_betting_led_ads`), `packager.py`.
+- **Thư viện Motion Graphic SVG `< 200 dòng/file` (`src/templates/dong_ta/`):**
+  - `themes.ts` (113 dòng — 4 themes `emerald_editorial`, `telemetry_alert`, `tactical_cyber`, `tempo_heat`), `MotionPrimitivesA.tsx` (193 dòng — `poll_shatter`, `pitch_fracture`, `stamina_drain`, `counter_arrows` kèm đầu mũi tên SVG), `MotionPrimitivesB.tsx` (185 dòng — `momentum_sparkline`, `odometer_stat` hỗ trợ số thập phân, `form_radar`, `verdict_stamp`), `DongTaMain.tsx` (159 dòng — full-bleed 1080p nét không mờ, 0 `<Loop>`, micro-header `178px`, kinetic karaoke `345px` 3–5 từ/nhịp, 6-frame seamless loop), `DongTaCover.tsx` (199 dòng — 3 biến thể `split_slash`, `pitch_spotlight`, `stat_poster`).
+- **Tập trình diễn `ep_newcastle_mancity_v1` (Newcastle United vs Manchester City — Boxing Day, St James' Park):**
+  - `theme_id: "tactical_cyber"`, `cover_variant: "split_slash"`, `pivot_sec: 3.56s` (`pivotFrame: 107`), 5 primitives: `poll_shatter`, `counter_arrows`, `odometer_stat`, `momentum_sparkline`, `verdict_stamp`.
+  - Giọng **Nhật Phong** thật (`26.391s`, `-14.04 LUFS`, `tail_margin=0.531s`), 5 clip 1080p St James' Park sạch 0 biển LED nhà cái, `cover_bg.png` 1920×1080 Haaland sắc nét.
+  - `qa_report.json` **7/7 PASSED**, đã ghi `choreography_history.json`, xuất thành phẩm `h264_nvenc` + `output/facebook_post.txt`.
+- **Kiểm thử & Clean Gate:** `npx tsc --noEmit` exit `0`, `pytest -q` **61 passed** (cả `football_reels_vi` lẫn `test_dong_ta_channel.py`), `python scripts/janitor.py --check` **CLEAN GATE PASSED**.
 
 ## 2. Đang dừng ở đâu
-- **Hoàn tất 100% bản nâng cấp `v2.2`** cùng gói thành phẩm xuất bản sạch tại `_runtime/episodes/football_reels_vi/ep_cahn_bacninh_v2/output/`.
+- **Hoàn tất 100%** kiến trúc Dynamic SVG Motion Graphic Engine cho `dong_ta` cùng gói thành phẩm xuất bản `ep_newcastle_mancity_v1` tại `_runtime/episodes/dong_ta/ep_newcastle_mancity_v1/output/`.
 
 ## 3. Bước kế tiếp
-- Sẵn sàng đăng tải trực tiếp `cahn-vs-bac-ninh-bay-cach-biet-o-hang-day.mp4`, `cahn-vs-bac-ninh-bay-cach-biet-o-hang-day.png` và `facebook_post.txt`, hoặc sản xuất tập/kênh mới với engine v2.2.
+- Đăng tải trực tiếp `newcastle-vs-man-city-bay-sach-luoi-boxing-day.mp4`, `newcastle-vs-man-city-bay-sach-luoi-boxing-day.png` và `facebook_post.txt`, hoặc sản xuất tập tiếp theo bằng `/produce-dong-ta` (tự động đổi Theme, Cover variant và bộ 3 proof primitives mới qua `choreography_history.json`).

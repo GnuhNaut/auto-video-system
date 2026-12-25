@@ -1,0 +1,17 @@
+{
+  "segment_mode": "per_scene",
+  "speech_rate": 1.08,
+  "segment_gap_sec": 0.10,
+  "trim_leading_silence_only": true,
+  "tail_pad_sec": 0.08,
+  "verdict_pause_sec": 0.0,
+  "bgm_mode": "custom_file",
+  "bgm_file": "dong_ta_sports_bgm.wav",
+  "bgm_base_db": -21.0,
+  "enable_sfx": true,
+  "sfx_events_mode": "choreography",
+  "subtitle_words_range": [
+    3,
+    5
+  ]
+}

@@ -152,6 +152,20 @@
       "title": "Dossier Path",
       "type": "string"
     },
+    "channel_payload": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Channel-specific structured payload (e.g. dong_ta theme_id, cover_variant, crowd_view, conclusion, seamless_loop).",
+      "title": "Channel Payload"
+    },
     "aspect_ratio": {
       "enum": [
         "16:9",

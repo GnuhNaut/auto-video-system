@@ -21,6 +21,9 @@ _runtime/media-library/fonts/*
 !_runtime/media-library/badges/
 _runtime/media-library/badges/*
 !_runtime/media-library/badges/.gitkeep
+!_runtime/media-library/branding/
+_runtime/media-library/branding/*
+!_runtime/media-library/branding/.gitkeep
 !_runtime/tmp/
 _runtime/tmp/*
 !_runtime/tmp/.gitkeep

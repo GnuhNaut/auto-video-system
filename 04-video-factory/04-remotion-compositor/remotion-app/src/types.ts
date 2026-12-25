@@ -92,8 +92,11 @@ export type AutoVideoProps = {
   sceneCards: Record<string, SceneCardMeta>;
   fontUrls?: FontFaceEntry[];
   badgeUrls?: Record<string, string>;
+  brandingUrls?: Record<string, string>;
   alignmentWords?: WordTimingEntry[];
   thumbnailText?: string;
   coverImageSrc?: string;
   coverData?: CoverData;
+  channelPayload?: Record<string, unknown>;
+  pivotFrame?: number;
 };

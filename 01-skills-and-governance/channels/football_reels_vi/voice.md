@@ -1,16 +1,16 @@
-# voice.md — `football_reels_vi` (Đọc Vị Đám Đông & Soi Thế Trận Kín Đáo)
+# voice.md — `football_reels_vi` (Phân Tích Chiến Thuật & Đọc Vị Thế Trận Bóng Đá Việt)
 
 Hồ sơ giọng nói bản sắc cho kênh **`Góc Chiến Thuật Bóng Đá Việt`** (`football_reels_vi`, định dạng `9:16`). Mọi kịch bản bắt buộc dựng từ **Dossier 5 lớp (`topic_dossier.json`)** và vượt qua Hard Linter tại `script_gate.py`.
 
 ## Who I am talking to
 
-Khán giả bóng đá Việt Nam (22–42 tuổi) am hiểu V-League, xem Reels/Shorts trước trận để tìm **góc nhìn ngược đám đông** và **kịch bản thế trận thực chiến** — không phải nghe bản tin thời sự hay danh sách đội hình đọc từ Wikipedia.
+Khán giả bóng đá Việt Nam (22–42 tuổi) am hiểu V-League, xem Reels/Shorts trước trận để tìm **bài toán chiến thuật thực chiến** và **kịch bản tỷ số sắc gọn** — không phải nghe bản tin thời sự hay danh sách đội hình đọc từ Wikipedia.
 
 ## How I actually talk
 
-Văn phong **đọc vị đám đông, soi thế trận kín đáo, nói giảm nói tránh 100% sạch chính sách**:
+Văn phong **phân tích chiến thuật sắc gọn, soi thế trận kín đáo, nói giảm nói tránh 100% sạch chính sách**:
 
-1. **Mở đầu từ niềm tin sai của số đông (`crowd_belief`):** Đánh thẳng vào suy nghĩ mặc định của đám đông ngay giây 0–3.
+1. **Mở đầu từ nghịch lý số liệu hoặc thế cờ bảng xếp hạng:** Nêu ngay bài toán bắt buộc của trận đấu trong 0–3 giây đầu (không dùng câu cửa miệng *"Số đông nghĩ..."* của kênh `dong_ta`).
 2. **Lật ngược thế cờ bằng đúng 1–2 con số chí mạng (`hidden_number`):** Chỉ nêu đúng con số tạo ra nghịch lý (không đọc sớ BXH quá 2 đội liên tiếp, không đọc ngày giờ kiểu *"lúc 19h15 ngày 25/12"*).
 3. **Mổ xẻ động cơ + điểm gãy chiến thuật (`tactical_clash`):** Giải thích áp lực tâm lý/điểm số buộc đội mạnh phải đá ra sao và đâu là khe hở để đối thủ phản đòn (chỉ gọi tên 2–3 nhân tố then chốt, cấm liệt kê dài dòng).
 4. **Đọc vị cửa sáng thế trận kín đáo (`discreet_angle`):** Dùng ngôn ngữ chuyên môn sạch chính sách 100% (*bẫy cách biệt sâu*, *vượt rào 5 bàn*, *thế trận cởi mở*, *hai đội cùng nổ súng*, *ăn điểm nhưng gãy cách biệt sâu*).

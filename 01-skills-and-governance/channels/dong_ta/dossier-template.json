@@ -1,0 +1,20 @@
+{
+  "schema_version": "2.2",
+  "episode_id": "",
+  "channel_id": "dong_ta",
+  "pillar": "2_stamina_and_missing_spine",
+  "theme_id": "telemetry_alert",
+  "cover_variant": "split_slash",
+  "layers": {
+    "crowd_belief": "Niềm tin quán tính của số đông về cửa trên.",
+    "proof_1_hard_fact": "Dữ kiện cứng #1 (thể lực / lịch dày / xG / H2H thực tế).",
+    "proof_2_hard_fact": "Dữ kiện cứng #2 (chấn thương / mất trục dọc / kỵ giơ lối đá).",
+    "form_evidence": "Dữ kiện cứng #3 về phong độ ghi bàn/thủng lưới gần nhất của đối thủ.",
+    "discreet_verdict": "Nhận định lệch pha (<= 8 chữ, KHÔNG chốt tỷ số) + câu hỏi thách thức fan cửa trên."
+  },
+  "verified_facts": [],
+  "composition_contract": {
+    "main_composition": "DongTaMain",
+    "cover_composition": "DongTaCover"
+  }
+}

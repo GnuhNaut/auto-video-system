@@ -1,0 +1,52 @@
+{
+  "schema_version": "2.2",
+  "channel_id": "dong_ta",
+  "channel_display_name": "Đông Tà",
+  "title_rules": {
+    "max_chars": 55,
+    "allow_emoji_spam": false
+  },
+  "hashtags": {
+    "min_count": 3,
+    "max_count": 5,
+    "always_include": [
+      "#dongta",
+      "#bongdachauau",
+      "#phantichbongda"
+    ]
+  },
+  "description_template": {
+    "sections": [
+      "{episode_hook_summary}",
+      "{hashtags}"
+    ]
+  },
+  "pinned_comment_template": "",
+  "banned_words": [
+    "kèo",
+    "nhà cái",
+    "cá độ",
+    "tài xỉu",
+    "handicap",
+    "chấp",
+    "kèo chấp",
+    "bóng rung",
+    "xuống tiền",
+    "tất tay",
+    "xỉu chủ",
+    "rung góc",
+    "nhồi tài",
+    "tỷ lệ ăn",
+    "kèo thơm",
+    "kèo dụ",
+    "về bờ",
+    "xa bờ",
+    "chốt kèo",
+    "in-tơ",
+    "la-di-ô",
+    "ác-xê-nan",
+    "pa-lét",
+    "xê-ri a",
+    "chan-ha-nô-glu"
+  ]
+}

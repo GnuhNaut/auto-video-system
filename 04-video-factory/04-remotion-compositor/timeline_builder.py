@@ -39,11 +39,15 @@ from models import (  # noqa: E402
 
 def _resolve_channel_bgm(channel_id: str, project_root: Path = PROJECT_ROOT) -> str | None:
     profile = load_audio_profile(channel_id, project_root=project_root)
+    bgm_dir = project_root / "_runtime" / "media-library" / "bgm"
+    bgm_file = str(profile.get("bgm_file") or "").strip()
+    if bgm_file and (bgm_dir / bgm_file).is_file():
+        return str((bgm_dir / bgm_file).resolve())
+
     bgm_mode = str(profile.get("bgm_mode") or "ambient").strip().lower()
     if bgm_mode == "sports_pulse":
         return str(ensure_sports_pulse_bgm(project_root).resolve())
 
-    bgm_dir = project_root / "_runtime" / "media-library" / "bgm"
     if not bgm_dir.is_dir():
         return None
     # Prefer ambient tracks for non-sports channels
@@ -178,12 +182,21 @@ def build_timeline(
                 )
             )
 
-    # Punctuation-first subtitle track (4-6 words/beat, 0 merged sentences, tail locked to total_frames)
+    # Punctuation-first subtitle track (channel-configured word range, 0 merged sentences, tail locked to total_frames)
+    audio_profile = load_audio_profile(script.channel_id, project_root=project_root)
+    sub_range = audio_profile.get("subtitle_words_range")
+    if isinstance(sub_range, list) and len(sub_range) == 2:
+        sub_min = max(2, int(sub_range[0]))
+        sub_max = max(sub_min, int(sub_range[1]))
+    else:
+        sub_min = 4
+        sub_max = max(4, min(6, words_per_subtitle))
+
     subtitles: list[TimelineSubtitleTrack] = []
     grouped_chunks = chunk_words_punctuation_first(
         alignment.words,
-        min_words=4,
-        max_words=max(4, min(6, words_per_subtitle)),
+        min_words=sub_min,
+        max_words=sub_max,
     )
     for c_idx, chunk in enumerate(grouped_chunks):
         sf = max(0, int(round(chunk[0].start * fps)))

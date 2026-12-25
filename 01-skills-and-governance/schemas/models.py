@@ -78,6 +78,10 @@ class ScriptDocument(BaseModel):
         default="",
         description="Path to 5-layer topic_dossier.json backing verified episode claims.",
     )
+    channel_payload: dict[str, Any] | None = Field(
+        default=None,
+        description="Channel-specific structured payload (e.g. dong_ta theme_id, cover_variant, crowd_view, conclusion, seamless_loop).",
+    )
     aspect_ratio: Literal["16:9", "9:16"]
     language: str = Field(..., min_length=2, max_length=16)
     hook_formula_id: str = Field(..., min_length=1, description="Formula ID from youtube-agent-skill hooks.json.")
