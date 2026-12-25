@@ -608,7 +608,7 @@ def _capture_remotion_qa_and_cover(
                     (f"{paper_sc['scene_id']} +4f", min(total_frames - 1, ps + 4)),
                     (f"{paper_sc['scene_id']} +16f", min(total_frames - 1, ps + 16)),
                 ]
-                ergo_scenes = [freeze_sc, paper_sc]
+                ergo_scenes = [paper_sc, tl_scenes[-1]]
             else:
                 piv = int(props_payload.get("pivotFrame") or min(total_frames - 1, 60))
                 proof_sc = tl_scenes[2] if len(tl_scenes) >= 3 else tl_scenes[0]

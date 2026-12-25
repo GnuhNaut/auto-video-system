@@ -320,13 +320,19 @@ export const PaperStatScene: React.FC<HumanSceneProps> = ({ data, headingFont, b
   );
 };
 
-/* 4. EDITORIAL_OUTRO — Clean footage + bare editorial matchup line & question (NO giant box) */
+/* 4. EDITORIAL_OUTRO — Clean footage + Broadsheet Newspaper Prediction Slip (discreet soi-kèo + follow CTA, ZERO AI glass box) */
 export const EditorialOutroScene: React.FC<HumanSceneProps> = ({ mediaSrc, data, headingFont, bodyFont, badgeUrls }) => {
   const frame = useCurrentFrame();
-  const zoom = interpolate(frame, [0, 80], [1.0, 1.03], { extrapolateRight: "clamp" });
-  const op = interpolate(frame, [0, 8], [0.4, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const zoom = interpolate(frame, [0, 90], [1.0, 1.03], { extrapolateRight: "clamp" });
+  const op = interpolate(frame, [0, 6], [0.45, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const popScale = interpolate(frame, [0, 8], [1.06, 1.0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const hlScale = interpolate(frame, [4, 14], [0.15, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+
   const homeTeam = String(data.home_team || "NEWCASTLE").toUpperCase();
   const awayTeam = String(data.away_team || "MAN CITY").toUpperCase();
+  const kicker = String(data.prediction_kicker || "GÓC DỰ ĐOÁN · ĐÔNG TÀ").toUpperCase();
+  const predictedScore = String(data.predicted_score || "").trim();
+  const pickAngle = String(data.pick_angle || "").trim().toUpperCase();
   const question = String(data.question_cta || "");
 
   return (
@@ -335,45 +341,119 @@ export const EditorialOutroScene: React.FC<HumanSceneProps> = ({ mediaSrc, data,
         <OffthreadVideo
           src={mediaSrc}
           muted
-          style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${zoom})`, filter: "brightness(0.84) contrast(1.06)" }}
+          style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${zoom})`, filter: "brightness(0.76) contrast(1.06)" }}
         />
       ) : null}
       <AbsoluteFill
         style={{
-          backgroundImage: "linear-gradient(180deg, rgba(0,0,0,0.3) 0%, rgba(0,0,0,0.12) 45%, rgba(0,0,0,0.82) 100%)",
+          backgroundImage: "linear-gradient(180deg, rgba(0,0,0,0.28) 0%, rgba(0,0,0,0.16) 45%, rgba(0,0,0,0.82) 100%)",
         }}
       />
+
+      {/* Broadsheet Newspaper Prediction Slip inside safe [24%..57%] */}
       <div
         style={{
           position: "absolute",
-          top: "33%",
-          left: 60,
-          right: 60,
+          top: "24%",
+          left: 56,
+          right: 56,
           opacity: op,
+          transform: `scale(${popScale})`,
+          backgroundColor: PAPER_BG,
+          border: `3.5px solid ${INK}`,
+          boxShadow: `10px 10px 0px ${INK}`,
+          padding: "0 0 18px 0",
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
           textAlign: "center",
-          gap: 18,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 28 }}>
-          <ClubCrest src={resolveMapAsset(data.home_badge, badgeUrls)} label={homeTeam} accentColor="#FFFFFF" size={82} />
-          <span style={{ fontFamily: headingFont, fontSize: 44, fontWeight: 700, color: "#FDE047", textShadow: "0 4px 16px rgba(0,0,0,0.9)" }}>VS</span>
-          <ClubCrest src={resolveMapAsset(data.away_badge, badgeUrls)} label={awayTeam} accentColor="#38BDF8" size={82} />
+        {/* Top Crimson Stamp Header */}
+        <div
+          style={{
+            width: "100%",
+            backgroundColor: CRIMSON,
+            color: "#FFFFFF",
+            fontFamily: headingFont,
+            fontSize: 28,
+            fontWeight: 700,
+            letterSpacing: "0.08em",
+            padding: "8px 20px",
+            boxSizing: "border-box",
+            borderBottom: `3px solid ${INK}`,
+          }}
+        >
+          ● {kicker}
         </div>
+
+        {/* Club Crests + Bold Ink Predicted Scoreline */}
+        <div
+          style={{
+            width: "100%",
+            padding: "18px 24px 12px",
+            boxSizing: "border-box",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+          }}
+        >
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+            <ClubCrest src={resolveMapAsset(data.home_badge, badgeUrls)} label={homeTeam} accentColor={INK} size={74} />
+            <span style={{ fontFamily: headingFont, fontSize: 30, fontWeight: 700, color: INK }}>{homeTeam}</span>
+          </div>
+
+          <div
+            style={{
+              fontFamily: headingFont,
+              fontSize: predictedScore ? 92 : 48,
+              fontWeight: 700,
+              color: predictedScore ? CRIMSON : INK,
+              lineHeight: 0.92,
+              letterSpacing: "0.02em",
+              padding: "0 8px",
+            }}
+          >
+            {predictedScore || "VS"}
+          </div>
+
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+            <ClubCrest src={resolveMapAsset(data.away_badge, badgeUrls)} label={awayTeam} accentColor={INK} size={74} />
+            <span style={{ fontFamily: headingFont, fontSize: 30, fontWeight: 700, color: INK }}>{awayTeam}</span>
+          </div>
+        </div>
+
+        {/* Yellow Hand-Highlighter Discreet Angle Pick */}
+        {pickAngle ? (
+          <div style={{ position: "relative", display: "inline-block", margin: "2px 20px 10px", padding: "8px 20px" }}>
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                backgroundColor: MARKER_YELLOW,
+                transform: `skewX(-4deg) scaleX(${hlScale})`,
+                transformOrigin: "left center",
+              }}
+            />
+            <span style={{ position: "relative", fontFamily: bodyFont, fontSize: 27, fontWeight: 800, color: INK }}>
+              {pickAngle}
+            </span>
+          </div>
+        ) : null}
+
+        {/* Bottom Comment & Follow Callout */}
         {question ? (
           <div
             style={{
-              backgroundColor: PAPER_BG,
-              color: INK,
+              width: "90%",
+              borderTop: `2px solid rgba(20,20,20,0.22)`,
+              paddingTop: 10,
               fontFamily: bodyFont,
-              fontSize: 32,
+              fontSize: 26,
               fontWeight: 800,
-              padding: "14px 26px",
-              borderLeft: `8px solid ${CRIMSON}`,
-              boxShadow: "0 12px 30px rgba(0,0,0,0.55)",
-              lineHeight: 1.25,
+              color: INK,
+              lineHeight: 1.24,
             }}
           >
             {question}

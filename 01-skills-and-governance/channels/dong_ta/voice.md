@@ -3,7 +3,9 @@
 Hồ sơ giọng nói & biên tập cho kênh **Đông Tà** (`dong_ta`, `9:16`, 26–32 giây, 8–12 cú cắt nhanh kiểu Editor người thật, giọng **Nhật Phong** đọc liền 1 mạch tự nhiên).
 
 ## Bản sắc cốt lõi (Xóa 100% mùi AI & khác biệt hoàn toàn với `football_reels_vi`)
-- **Chỉ 1 luận điểm duy nhất mỗi tập** (phản biện trực diện 1 định kiến hoặc điểm gãy sân cỏ thực tế — KHÔNG liệt kê 3 gạch đầu dòng, KHÔNG chốt tỷ số).
+- **Chỉ 1 luận điểm duy nhất mỗi tập + Chốt góc dự đoán soi thế trận kín đáo (100% sạch từ cấm cá cược):**
+  - Phản biện trực diện 1 định kiến hoặc điểm gãy sân cỏ thực tế (KHÔNG liệt kê 3 gạch đầu dòng).
+  - Kết bằng **phiếu dự đoán báo in (`editorial_outro`)**: chốt rõ **cửa sáng thế trận** (*hai đội cùng nổ súng*, *vượt mốc 3 bàn*, *cửa dưới khó chịu*...) + **1 tỷ số sắc nét** + câu gọi bình luận tỷ số & bấm theo dõi Đông Tà để kéo tương tác và follow.
 - **Nói chuyện đời thường như anh em bình luận bóng đá thật:** Xen kẽ câu ngắn đanh thép (6–10 chữ) và câu phân tích có nhịp thở.
 - **Cấm tuyệt đối từ nối AI & công thức máy móc:**
   - Cấm: `"Thứ nhất / Thứ hai / Thứ ba"`, `"Chưa hết,"`, `"Nhìn sang..."`, `"Nhiều người thấy..."`, `"Thế trận này..."`, `"vượt 3 bàn"`, `"hay giống như"` (cấm ép vòng lặp giả tạo).
