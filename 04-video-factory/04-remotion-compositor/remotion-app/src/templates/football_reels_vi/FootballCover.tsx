@@ -206,7 +206,7 @@ export const FootballCover: React.FC<AutoVideoProps> = ({
           }}
         >
           <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
-            <ClubCrest src={homeBadgeSrc} label={homeTeam} accentColor={homeColor} size={96} />
+            <ClubCrest src={homeBadgeSrc} label={homeTeam} accentColor={homeColor} size={96} surfaceColor="rgba(248, 250, 252, 0.94)" />
             <span
               style={{
                 fontFamily: '"Oswald", "Be Vietnam Pro", sans-serif',
@@ -234,7 +234,7 @@ export const FootballCover: React.FC<AutoVideoProps> = ({
           </div>
 
           <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
-            <ClubCrest src={awayBadgeSrc} label={awayTeam} accentColor={awayColor} size={96} />
+            <ClubCrest src={awayBadgeSrc} label={awayTeam} accentColor={awayColor} size={96} surfaceColor="rgba(248, 250, 252, 0.94)" />
             <span
               style={{
                 fontFamily: '"Oswald", "Be Vietnam Pro", sans-serif',

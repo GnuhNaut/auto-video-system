@@ -1,0 +1,68 @@
+{
+  "schema_version": "2.2",
+  "episode_id": "",
+  "channel_id": "hoang",
+  "match_meta": {
+    "league": "",
+    "venue": "",
+    "home_team": "",
+    "away_team": "",
+    "home_badge": "",
+    "away_badge": "",
+    "home_color": "#0EA5E9",
+    "away_color": "#F59E0B",
+    "data_verified_date": ""
+  },
+  "layers": {
+    "crowd_belief": "Góc nhìn phổ biến hoặc điểm nóng khiến khán giả chú ý trước trận (không sao chép công thức cũ).",
+    "hidden_number": "1-2 con số sự thật đã kiểm chứng từ mùa giải hiện tại làm nổi bật sự chênh lệch giữa 2 đội.",
+    "tactical_clash": "Mâu thuẫn 4 tuyến cốt lõi: Thủ môn, Hàng thủ, Tuyến giữa, Hàng công dựa trên đội hình sống & chấn thương thực tế.",
+    "form_evidence": "Phong độ 5 trận gần nhất, số bàn thắng/thủng lưới, giữ sạch lưới và hiệu suất sân nhà/sân khách.",
+    "discreet_angle": "Cửa sáng thế trận kín đáo 100% sạch chính sách (thế trận cởi mở, vượt mốc 3 bàn, hai đội nổ súng, cửa dưới khó chịu...).",
+    "sharp_verdict": "Tỷ số chốt logic khớp tổng điểm 4 tuyến + 1 câu hỏi chia phe vào đúng tuyến sát nút nhất."
+  },
+  "four_lines_audit": [
+    {
+      "line_key": "gk",
+      "label": "Thủ môn",
+      "winner": "home | away | draw",
+      "key_stat": "",
+      "home_player": "",
+      "away_player": ""
+    },
+    {
+      "line_key": "def",
+      "label": "Hàng thủ",
+      "winner": "home | away | draw",
+      "key_stat": "",
+      "home_player": "",
+      "away_player": ""
+    },
+    {
+      "line_key": "mid",
+      "label": "Tuyến giữa",
+      "winner": "home | away | draw",
+      "key_stat": "",
+      "home_player": "",
+      "away_player": ""
+    },
+    {
+      "line_key": "fwd",
+      "label": "Hàng công",
+      "winner": "home | away | draw",
+      "key_stat": "",
+      "home_player": "",
+      "away_player": ""
+    }
+  ],
+  "verified_facts": [],
+  "seo_queries": [
+    "Query tìm kiếm 1 người dùng gõ trên Facebook/Google",
+    "Query tìm kiếm 2",
+    "Query tìm kiếm 3"
+  ],
+  "composition_contract": {
+    "main_composition": "AutoVideoMain",
+    "cover_composition": "HoangCover"
+  }
+}

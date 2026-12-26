@@ -278,6 +278,7 @@ const CenterDataCard: React.FC<{
                   label={data.home_team || "CAHN"}
                   accentColor={accent}
                   size={74}
+                  surfaceColor="rgba(248, 250, 252, 0.94)"
                 />
                 <span
                   style={{
@@ -318,6 +319,7 @@ const CenterDataCard: React.FC<{
                   label={data.away_team || "BẮC NINH"}
                   accentColor="#94A3B8"
                   size={74}
+                  surfaceColor="rgba(248, 250, 252, 0.94)"
                 />
                 <span
                   style={{
@@ -389,6 +391,7 @@ const CenterDataCard: React.FC<{
                   label={data.left_label || "CAHN"}
                   accentColor={accent}
                   size={58}
+                  surfaceColor="rgba(248, 250, 252, 0.94)"
                 />
                 <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
@@ -421,6 +424,7 @@ const CenterDataCard: React.FC<{
                   label={data.right_label || "NAM ĐỊNH"}
                   accentColor="#FFFFFF"
                   size={58}
+                  surfaceColor="rgba(248, 250, 252, 0.94)"
                 />
                 <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
@@ -480,6 +484,7 @@ const CenterDataCard: React.FC<{
             verdict={data.verdict || card.headline}
             headingFont={headingFont}
             bodyFont={bodyFont}
+            crestSurfaceColor="rgba(248, 250, 252, 0.94)"
           />
           {data.cta_line ? (
             <EditorialReveal delayFrames={2}>
@@ -594,7 +599,7 @@ const HookStampOverlay: React.FC<{
   const kicker = String(data.kicker || "").trim().toUpperCase();
   if (!line1) return null;
 
-  const enterOp = interpolate(frame, [0, 5], [0.35, 1], {
+  const enterOp = interpolate(frame, [0, 4], [0.92, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });

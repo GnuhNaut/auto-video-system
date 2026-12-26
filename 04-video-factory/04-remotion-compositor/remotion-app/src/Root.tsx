@@ -5,6 +5,8 @@ import { EditorialFootball } from "./templates/football_reels_vi/EditorialFootba
 import { FootballCover } from "./templates/football_reels_vi/FootballCover";
 import { DongTaMain } from "./templates/dong_ta/DongTaMain";
 import { DongTaCover } from "./templates/dong_ta/DongTaCover";
+import { HoangMain } from "./templates/hoang/HoangMain";
+import { HoangCover } from "./templates/hoang/HoangCover";
 import type { AutoVideoProps } from "./types";
 
 /**
@@ -16,6 +18,7 @@ export const TEMPLATE_REGISTRY: Record<string, React.FC<AutoVideoProps>> = {
   _template: MainVideo,
   football_reels_vi: EditorialFootball,
   dong_ta: DongTaMain,
+  hoang: HoangMain,
 };
 
 export const ChannelRouter: React.FC<AutoVideoProps> = (props) => {
@@ -137,6 +140,25 @@ export const RemotionRoot: React.FC = () => {
       <Composition
         id="DongTaCover"
         component={DongTaCover}
+        durationInFrames={1}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={defaultProps}
+      />
+      <Composition
+        id="HoangMain"
+        component={HoangMain}
+        durationInFrames={150}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={defaultProps}
+        calculateMetadata={calculateMetadata}
+      />
+      <Composition
+        id="HoangCover"
+        component={HoangCover}
         durationInFrames={1}
         fps={30}
         width={1080}

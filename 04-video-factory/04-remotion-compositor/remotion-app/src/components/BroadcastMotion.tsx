@@ -87,7 +87,8 @@ export const ClubCrest: React.FC<{
   label: string;
   accentColor?: string;
   size?: number;
-}> = ({ src, label, accentColor = "#E11D48", size = 64 }) => {
+  surfaceColor?: string;
+}> = ({ src, label, accentColor = "#E11D48", size = 64, surfaceColor = "rgba(15, 23, 42, 0.75)" }) => {
   const initials = label
     .trim()
     .split(/\s+/)
@@ -102,8 +103,8 @@ export const ClubCrest: React.FC<{
         width: size,
         height: size,
         borderRadius: Math.round(size * 0.2),
-        backgroundColor: "rgba(15, 23, 42, 0.75)",
-        border: `1.5px solid rgba(255, 255, 255, 0.18)`,
+        backgroundColor: surfaceColor,
+        border: `1.5px solid rgba(255, 255, 255, 0.22)`,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -184,6 +185,7 @@ export const ScoreSlamCard: React.FC<{
   verdict?: string;
   headingFont: string;
   bodyFont: string;
+  crestSurfaceColor?: string;
 }> = ({
   homeTeam,
   awayTeam,
@@ -195,6 +197,7 @@ export const ScoreSlamCard: React.FC<{
   verdict,
   headingFont,
   bodyFont,
+  crestSurfaceColor,
 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -238,7 +241,7 @@ export const ScoreSlamCard: React.FC<{
             minWidth: 0,
           }}
         >
-          <ClubCrest src={homeBadge} label={homeTeam} accentColor={accentColor} size={74} />
+          <ClubCrest src={homeBadge} label={homeTeam} accentColor={accentColor} size={74} surfaceColor={crestSurfaceColor} />
           <span
             style={{
               fontFamily: headingFont,
@@ -313,7 +316,7 @@ export const ScoreSlamCard: React.FC<{
             minWidth: 0,
           }}
         >
-          <ClubCrest src={awayBadge} label={awayTeam} accentColor="#94A3B8" size={74} />
+          <ClubCrest src={awayBadge} label={awayTeam} accentColor="#94A3B8" size={74} surfaceColor={crestSurfaceColor} />
           <span
             style={{
               fontFamily: headingFont,

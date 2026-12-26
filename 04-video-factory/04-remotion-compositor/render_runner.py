@@ -70,6 +70,7 @@ class _ReadOnlyAssetHandler(http.server.BaseHTTPRequestHandler):
     fonts_dir: Path
     badges_dir: Path | None
     branding_dir: Path | None
+    players_dir: Path | None
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         return
@@ -89,6 +90,9 @@ class _ReadOnlyAssetHandler(http.server.BaseHTTPRequestHandler):
         elif req_path.startswith("/branding/") and self.branding_dir is not None:
             rel = req_path[len("/branding/") :]
             base = self.branding_dir.resolve()
+        elif req_path.startswith("/players/") and self.players_dir is not None:
+            rel = req_path[len("/players/") :]
+            base = self.players_dir.resolve()
         else:
             return None
 
@@ -180,11 +184,13 @@ class LocalAssetServer:
         fonts_dir: Path,
         badges_dir: Path | None = None,
         branding_dir: Path | None = None,
+        players_dir: Path | None = None,
     ) -> None:
         self.assets_dir = assets_dir.resolve()
         self.fonts_dir = fonts_dir.resolve()
         self.badges_dir = badges_dir.resolve() if badges_dir is not None else None
         self.branding_dir = branding_dir.resolve() if branding_dir is not None else None
+        self.players_dir = players_dir.resolve() if players_dir is not None else None
         self._server: http.server.ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self.base_url: str = ""
@@ -198,6 +204,7 @@ class LocalAssetServer:
                 "fonts_dir": self.fonts_dir,
                 "badges_dir": self.badges_dir,
                 "branding_dir": self.branding_dir,
+                "players_dir": self.players_dir,
             },
         )
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
@@ -368,7 +375,7 @@ def validate_production_qa(episode_dir: Path, props_payload: dict[str, Any]) -> 
             if hex_hit:
                 errors.append(f"Raw hex color '{hex_hit.group(0)}' found in {loc}: {text!r}")
 
-    if channel_id in {"football_reels_vi", "dong_ta"}:
+    if channel_id in {"football_reels_vi", "dong_ta", "hoang"}:
         scenes = timeline.get("scenes") or []
         if not scenes:
             errors.append(f"{channel_id} timeline has 0 scenes.")
@@ -401,6 +408,18 @@ def _discover_branding_urls(branding_dir: Path | None, asset_base_url: str | Non
     return out
 
 
+def _discover_player_urls(players_dir: Path | None, asset_base_url: str | None) -> dict[str, str]:
+    if not players_dir or not players_dir.is_dir():
+        return {}
+    out: dict[str, str] = {}
+    for entry in sorted(players_dir.iterdir()):
+        if entry.is_file() and entry.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}:
+            url = f"{asset_base_url}/players/{urllib.parse.quote(entry.name)}" if asset_base_url else str(entry)
+            out[entry.stem.lower()] = url
+            out[entry.name] = url
+    return out
+
+
 def _write_remotion_props(
     episode_dir: Path,
     timeline_dict: dict[str, Any],
@@ -410,6 +429,7 @@ def _write_remotion_props(
     fonts_dir: Path | None = None,
     badges_dir: Path | None = None,
     branding_dir: Path | None = None,
+    players_dir: Path | None = None,
 ) -> Path:
     manifest = json.loads((episode_dir / "assets_manifest.json").read_text(encoding="utf-8"))
     script_raw: dict[str, Any] = {}
@@ -486,6 +506,8 @@ def _write_remotion_props(
         )
 
     branding_urls = _discover_branding_urls(branding_dir, asset_base_url)
+    resolved_players = players_dir or (PROJECT_ROOT / "_runtime" / "media-library" / "players" / channel_id)
+    player_urls = _discover_player_urls(resolved_players, asset_base_url)
 
     # Read optional audio_choreography.json (`pivot_sec` -> exact `pivotFrame`)
     pivot_frame: int | None = None
@@ -505,6 +527,7 @@ def _write_remotion_props(
         "fontUrls": font_urls,
         "badgeUrls": badge_urls,
         "brandingUrls": branding_urls,
+        "playerUrls": player_urls,
         "alignmentWords": alignment_words,
         "thumbnailText": str(script_raw.get("thumbnail_text") or "").strip(),
         "coverData": _derive_cover_data(script_raw),
@@ -560,7 +583,11 @@ def _capture_remotion_qa_and_cover(
         raise RuntimeError("npx not found in PATH for Remotion rendering")
 
     channel_id = str((props_payload.get("brandDna") or {}).get("channel_id") or "")
-    cover_comp = "DongTaCover" if channel_id == "dong_ta" else "FootballCover"
+    cover_comp = (
+        "HoangCover"
+        if channel_id == "hoang"
+        else ("DongTaCover" if channel_id == "dong_ta" else "FootballCover")
+    )
     if render_dedicated_cover:
         cover_out = episode_dir / "assets" / "cover_final.png"
         cover_out.parent.mkdir(parents=True, exist_ok=True)
@@ -668,7 +695,13 @@ def _capture_remotion_qa_and_cover(
                 p = tmp_root / f"e_{sc['scene_id']}.png"
                 _remotion_still(npx_bin, "AutoVideoMain", p, f_idx, props_path)
                 ergo_list.append((sc["scene_id"].upper(), p))
-            generate_ergonomics_overlay(ergo_list, qa_dir / "qa_ergonomics_overlay.png", aspect_ratio=aspect_ratio)
+            ergo_stage_band = (24.0, 56.0) if channel_id == "hoang" else (34.0, 60.0)
+            generate_ergonomics_overlay(
+                ergo_list,
+                qa_dir / "qa_ergonomics_overlay.png",
+                aspect_ratio=aspect_ratio,
+                stage_band_pct=ergo_stage_band,
+            )
 
     return captured
 
@@ -813,11 +846,12 @@ def run_remotion_stage(
     fonts_dir = project_root / "_runtime" / "media-library" / "fonts"
     badges_dir = project_root / "_runtime" / "media-library" / "badges" / channel_id
     branding_dir = project_root / "_runtime" / "media-library" / "branding" / channel_id
+    players_dir = project_root / "_runtime" / "media-library" / "players" / channel_id
 
     if channel_id == "football_reels_vi":
         ensure_football_badges(channel_id, project_root=project_root)
 
-    want_dedicated_cover = channel_id in {"football_reels_vi", "dong_ta"} or bool(script_obj.cover_data)
+    want_dedicated_cover = channel_id in {"football_reels_vi", "dong_ta", "hoang"} or bool(script_obj.cover_data)
     cover_bg = episode_dir / "assets" / "cover_bg.png"
     if want_dedicated_cover and not cover_bg.is_file():
         manifest = json.loads((episode_dir / "assets_manifest.json").read_text(encoding="utf-8"))
@@ -826,7 +860,7 @@ def run_remotion_stage(
     qa_report: dict[str, Any] | None = None
 
     if render_mode == "remotion":
-        server = LocalAssetServer(episode_dir / "assets", fonts_dir, badges_dir, branding_dir)
+        server = LocalAssetServer(episode_dir / "assets", fonts_dir, badges_dir, branding_dir, players_dir)
         base_url = server.start()
         try:
             props_path = _write_remotion_props(
@@ -837,6 +871,7 @@ def run_remotion_stage(
                 fonts_dir=fonts_dir,
                 badges_dir=badges_dir,
                 branding_dir=branding_dir,
+                players_dir=players_dir,
             )
             props_payload = json.loads(props_path.read_text(encoding="utf-8"))
             validate_production_qa(episode_dir, props_payload)

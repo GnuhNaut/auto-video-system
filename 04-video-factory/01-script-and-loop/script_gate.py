@@ -240,6 +240,9 @@ def check_channel_hard_limits_and_choreography(
         badge_max_w = int(limits.get("conclusion_badge_max_words", 0) or 0)
         badge_max_c = int(limits.get("conclusion_badge_max_chars", 0) or 0)
         cta_max = int(limits.get("question_cta_max_chars", 0) or 0)
+        line_note_max = int(limits.get("line_note_max_chars", 0) or 0)
+        stat_callout_max = int(limits.get("stat_callout_max_chars", 0) or 0)
+        pick_angle_max = int(limits.get("pick_angle_max_chars", 0) or 0)
 
         for idx, sc in enumerate(script.scenes):
             dd = sc.display_data or {}
@@ -262,6 +265,18 @@ def check_channel_hard_limits_and_choreography(
                 issues.append(
                     f"Hard text limit FAIL ({sc.id}.question_cta): {len(str(dd['question_cta']).strip())} > {cta_max} chars."
                 )
+            if line_note_max and dd.get("note") and len(str(dd["note"]).strip()) > line_note_max:
+                issues.append(
+                    f"Hard text limit FAIL ({sc.id}.note): {len(str(dd['note']).strip())} > {line_note_max} chars."
+                )
+            if stat_callout_max and dd.get("stat_callout") and len(str(dd["stat_callout"]).strip()) > stat_callout_max:
+                issues.append(
+                    f"Hard text limit FAIL ({sc.id}.stat_callout): {len(str(dd['stat_callout']).strip())} > {stat_callout_max} chars."
+                )
+            if pick_angle_max and dd.get("pick_angle") and len(str(dd["pick_angle"]).strip()) > pick_angle_max:
+                issues.append(
+                    f"Hard text limit FAIL ({sc.id}.pick_angle): {len(str(dd['pick_angle']).strip())} > {pick_angle_max} chars."
+                )
 
     choreo_res: dict[str, Any] | None = None
     if script.channel_id == "dong_ta":
@@ -277,6 +292,18 @@ def check_channel_hard_limits_and_choreography(
                 choreo_res = mod.validate_choreography(raw_script, history_path=hist_path)
                 if choreo_res.get("status") != "PASSED":
                     issues.extend(f"Choreography FAIL: {msg}" for msg in choreo_res.get("issues") or [])
+    elif script.channel_id == "hoang":
+        validator_py = project_root / ".agents" / "skills" / "hoang-4lines-director" / "scripts" / "validate_hoang_script.py"
+        if validator_py.is_file():
+            import importlib.util
+
+            spec = importlib.util.spec_from_file_location("hoang_validate_script", str(validator_py))
+            if spec and spec.loader:
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                choreo_res = mod.validate_hoang_script(raw_script)
+                if choreo_res.get("status") != "PASSED":
+                    issues.extend(f"Hoang 4-Lines FAIL: {msg}" for msg in choreo_res.get("issues") or [])
 
     return {"passed": len(issues) == 0, "choreography": choreo_res, "issues": issues}
 
@@ -296,7 +323,7 @@ def load_channel_banned_words(channel_id: str, project_root: Path = PROJECT_ROOT
         ws = str(w).strip()
         if ws and ws not in words:
             words.append(ws)
-    if channel_id == "football_reels_vi":
+    if channel_id in {"football_reels_vi", "hoang"}:
         for pw in FOOTBALL_POLICY_BANNED_WORDS:
             if pw not in words:
                 words.append(pw)

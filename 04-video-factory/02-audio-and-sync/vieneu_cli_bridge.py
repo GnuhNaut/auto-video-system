@@ -28,6 +28,21 @@ VOICE_ALIASES: dict[str, str] = {
     "adam_nam": "Adam Nói - Nam - Miền Nam.wav",
     "adam_toptop": "Adam top top.wav",
 }
+PRESET_VOICE_ALIASES: dict[str, str] = {
+    "truc_ly": "Trúc Ly",
+    "trúc ly": "Trúc Ly",
+    "truc ly": "Trúc Ly",
+    "mai_anh": "Mai Anh",
+    "mai anh": "Mai Anh",
+    "thien_minh": "Thiện Minh",
+    "thiện minh": "Thiện Minh",
+    "ngoc_huyen": "Ngọc Huyền",
+    "ngọc huyền": "Ngọc Huyền",
+    "doan_trang": "Đoan Trang",
+    "đoan trang": "Đoan Trang",
+    "xuan_vinh": "Xuân Vĩnh",
+    "xuân vĩnh": "Xuân Vĩnh",
+}
 
 
 def resolve_ref_audio(voice_arg: str) -> Path:
@@ -45,6 +60,19 @@ def resolve_ref_audio(voice_arg: str) -> Path:
     raise FileNotFoundError(
         f"VieNeu reference voice '{voice_arg}' not found (checked direct path and {DEFAULT_VOICES_DIR})."
     )
+
+
+def resolve_voice_target(voice_arg: str) -> tuple[str, str | Path]:
+    """Resolve voice argument to either ('preset', '<Preset Name>') or ('ref_audio', Path)."""
+    key = voice_arg.strip().lower()
+    if key in PRESET_VOICE_ALIASES:
+        return ("preset", PRESET_VOICE_ALIASES[key])
+    try:
+        return ("ref_audio", resolve_ref_audio(voice_arg))
+    except FileNotFoundError:
+        if voice_arg.strip().startswith("preset:"):
+            return ("preset", voice_arg.strip()[len("preset:") :].strip())
+        raise
 
 
 def split_sentences_for_tts(text: str, max_chars: int = 220) -> list[str]:
@@ -86,7 +114,7 @@ def main() -> int:
     if not text:
         raise ValueError("Input text file is empty.")
 
-    ref_audio = resolve_ref_audio(args.voice)
+    voice_kind, voice_target = resolve_voice_target(args.voice)
     chunks = split_sentences_for_tts(text)
 
     tts = Vieneu()
@@ -95,12 +123,20 @@ def main() -> int:
 
     segments: list[np.ndarray] = []
     for idx, chunk in enumerate(chunks):
-        audio = tts.infer(
-            text=chunk,
-            ref_audio=str(ref_audio),
-            denoise=True,
-            temperature=args.temperature,
-        )
+        if voice_kind == "preset":
+            audio = tts.infer(
+                text=chunk,
+                voice=str(voice_target),
+                denoise=True,
+                temperature=args.temperature,
+            )
+        else:
+            audio = tts.infer(
+                text=chunk,
+                ref_audio=str(voice_target),
+                denoise=True,
+                temperature=args.temperature,
+            )
         arr = np.asarray(audio, dtype=np.float32).reshape(-1)
         segments.append(arr)
         if idx < len(chunks) - 1 and len(pause) > 0:
@@ -110,7 +146,8 @@ def main() -> int:
     args.out.parent.mkdir(parents=True, exist_ok=True)
     sf.write(str(args.out), combined, sample_rate)
     dur = len(combined) / float(sample_rate)
-    print(f"[vieneu_cli_bridge] Synthesized {dur:.2f}s ({len(chunks)} chunks, voice={ref_audio.name}) -> {args.out}")
+    voice_label = str(voice_target) if voice_kind == "preset" else Path(voice_target).name
+    print(f"[vieneu_cli_bridge] Synthesized {dur:.2f}s ({len(chunks)} chunks, {voice_kind}={voice_label}) -> {args.out}")
     return 0
 
 

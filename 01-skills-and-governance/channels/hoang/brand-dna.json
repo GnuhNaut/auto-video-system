@@ -1,0 +1,98 @@
+{
+  "schema_version": "2.2",
+  "channel_id": "hoang",
+  "style_identity": "matchday_4lines_duel",
+  "style_references": [
+    "Apple TV / DAZN clean football broadcast HUD",
+    "Opta minimalist 1v1 tactical line comparison"
+  ],
+  "aspect_ratio": "9:16",
+  "supported_aspect_ratios": [
+    "9:16"
+  ],
+  "language": "vi",
+  "supported_languages": [
+    "vi"
+  ],
+  "composition_contract": {
+    "main": "AutoVideoMain",
+    "cover": "HoangCover",
+    "require_dedicated_cover": true
+  },
+  "color_palette": {
+    "style": "translucent_tactical_slate",
+    "forbid_default_ai_gradients": true,
+    "forbid_neon_glow": true,
+    "background": "#081224",
+    "surface": "rgba(8, 18, 36, 0.82)",
+    "border": "rgba(56, 189, 248, 0.30)",
+    "primary_text": "#F8FAFC",
+    "secondary_text": "#CBD5E1",
+    "accent": "#0EA5E9",
+    "accent_secondary": "#F59E0B"
+  },
+  "typography": {
+    "heading_font": "Oswald",
+    "body_font": "Be Vietnam Pro",
+    "subtitle_font": "Be Vietnam Pro",
+    "mono_font": "JetBrains Mono",
+    "subtitle_case": "sentence",
+    "subtitle_words_per_beat": [
+      4,
+      6
+    ],
+    "min_contrast_ratio": 7.0
+  },
+  "safe_zone": {
+    "vertical_9_16": {
+      "top": 184,
+      "stage_zone_pct": [
+        24.0,
+        56.0
+      ],
+      "bottom": 345,
+      "subtitle_zone_pct": [
+        74.0,
+        85.0
+      ],
+      "left": 64,
+      "right": 64
+    }
+  },
+  "broadcast_identity": {
+    "channel_tag": "HOANG",
+    "corner_radius_px": 8,
+    "use_tabular_nums": true
+  },
+  "pacing": {
+    "avg_cut_interval_seconds": 3.5,
+    "hook_cut_interval_seconds": 2.5,
+    "max_static_shot_seconds": 4.5,
+    "pattern_interrupt_every_seconds": 8.0
+  },
+  "visual_motifs": {
+    "signature_elements": [
+      "minimal_hoang_top_watermark",
+      "four_line_score_pip_tracker",
+      "compact_1v1_duel_hud_card",
+      "cobalt_and_amber_winner_plus_one_badge",
+      "borderless_centered_tv_subtitles"
+    ],
+    "banned_ai_slop_traits": [
+      "giant_opaque_white_50pct_box",
+      "slide_counter_01_04",
+      "boxed_subtitles",
+      "neon_green_#00E676_glow",
+      "neon_purple_cyan_gradient",
+      "outer_glow_or_box_shadow_bloom",
+      "looped_single_highlight_clip"
+    ]
+  },
+  "anti_copy_rules": {
+    "inspire_never_clone": true,
+    "forbid_direct_competitor_palette_copy": true,
+    "forbid_competitor_layout_duplication": true,
+    "require_visual_qa_before_render": true,
+    "notes": "Bản sắc riêng Tactical Cobalt (#0EA5E9) & Amber (#F59E0B) trên nền kính lam sâu gọn nhẹ (<= 26% chiều cao), tách biệt 100% khỏi football_reels_vi (đỏ/xanh lá tối) và dong_ta (báo giấy sáng #F4EFE6)."
+  }
+}

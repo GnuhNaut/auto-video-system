@@ -326,7 +326,7 @@ def _build_clean_caption_block(script: ScriptDocument, seo_tpl: dict[str, Any]) 
         raw_caption = f"{hook_line}\n{close_line}".strip()
 
     display_name = str(seo_tpl.get("channel_display_name") or "").strip()
-    if script.channel_id and script.channel_id in raw_caption:
+    if script.channel_id and "_" in script.channel_id and script.channel_id in raw_caption:
         raw_caption = raw_caption.replace(script.channel_id, display_name or "kênh").strip()
 
     has_hashtags = bool(re.search(r"(?:^|\s)#[a-zA-Z0-9_]+", raw_caption))
@@ -345,7 +345,7 @@ def _build_facebook_post_text(
     caption_block = _build_clean_caption_block(script, seo_tpl)
     display_name = str(seo_tpl.get("channel_display_name") or "").strip()
     clean_pinned = pinned_comment.strip()
-    if script.channel_id and script.channel_id in clean_pinned:
+    if script.channel_id and "_" in script.channel_id and script.channel_id in clean_pinned:
         clean_pinned = clean_pinned.replace(script.channel_id, display_name or "kênh")
 
     return (

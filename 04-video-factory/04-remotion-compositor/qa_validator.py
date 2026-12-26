@@ -85,6 +85,13 @@ def _iter_display_strings(obj: Any, prefix: str = "") -> list[tuple[str, str]]:
                 "right_badge",
                 "home_color",
                 "away_color",
+                "line_key",
+                "winner",
+                "home_photo",
+                "away_photo",
+                "photo",
+                "running_home_pts",
+                "running_away_pts",
             }:
                 continue
             found.extend(_iter_display_strings(v, f"{prefix}.{k}" if prefix else str(k)))
@@ -246,7 +253,7 @@ def check_footage_integrity(episode_dir: Path) -> dict[str, Any]:
     for sc in timeline.scenes:
         entry = manifest_scenes.get(sc.scene_id) or {}
         a_type = entry.get("asset_type")
-        if script.channel_id in {"football_reels_vi", "dong_ta"} and a_type != "footage":
+        if script.channel_id in {"football_reels_vi", "dong_ta", "hoang"} and a_type != "footage":
             issues.append(f"Scene '{sc.scene_id}' on {script.channel_id} must be 'footage', got {a_type!r}.")
             continue
         if a_type != "footage":
@@ -295,7 +302,7 @@ def check_footage_integrity(episode_dir: Path) -> dict[str, Any]:
 def check_cover_sharpness(episode_dir: Path) -> dict[str, Any]:
     """Gate 5: cover_bg.png native width >= 1080px and cover_final.png hash differs from all qa_frames."""
     script = ScriptDocument.model_validate(json.loads((episode_dir / "script.json").read_text(encoding="utf-8")))
-    need_cover = script.channel_id in {"football_reels_vi", "dong_ta"} or bool(script.cover_data)
+    need_cover = script.channel_id in {"football_reels_vi", "dong_ta", "hoang"} or bool(script.cover_data)
     if not need_cover:
         return {"passed": True, "applicable": False, "issues": []}
 
@@ -345,6 +352,11 @@ def check_layout_ergonomics(episode_dir: Path) -> dict[str, Any]:
             sub_top_pct, sub_bottom_pct = 74.0, 85.0
             if center_bottom_pct >= sub_top_pct:
                 issues.append(f"dong_ta stage bottom ({center_bottom_pct}%) overlaps subtitle band ({sub_top_pct}%).")
+        elif script.channel_id == "hoang":
+            center_top_pct, center_bottom_pct = 24.0, 56.0
+            sub_top_pct, sub_bottom_pct = 74.0, 85.0
+            if center_bottom_pct >= sub_top_pct:
+                issues.append(f"hoang stage bottom ({center_bottom_pct}%) overlaps subtitle band ({sub_top_pct}%).")
         else:
             center_top_pct, center_bottom_pct = 34.0, 60.0
             sub_top_pct, sub_bottom_pct = 75.0, 85.0
@@ -416,7 +428,7 @@ def check_clean_package(
     for loc, txt in texts:
         if not txt:
             continue
-        if script.channel_id and script.channel_id in txt:
+        if script.channel_id and "_" in script.channel_id and script.channel_id in txt:
             issues.append(f"Internal channel_id '{script.channel_id}' leaked in {loc}.")
         for word in banned:
             if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", txt, re.IGNORECASE | re.UNICODE):

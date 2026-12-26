@@ -183,8 +183,13 @@ def map_whisper_timings_to_script(
                 e = max(s + 0.01, float(w.end))
                 raw_spans[i1 + offset] = (s, e)
         elif tag == "replace":
+            n_script = i2 - i1
+            n_whisp = j2 - j1
             w_start = max(0.0, float(whisper_words[j1].start))
-            w_end = max(w_start + 0.01 * (i2 - i1), float(whisper_words[j2 - 1].end))
+            w_end_raw = float(whisper_words[j2 - 1].end)
+            if n_script >= 4 and (w_end_raw - w_start) < 0.08 * n_script and n_whisp < n_script:
+                continue
+            w_end = max(w_start + 0.01 * n_script, w_end_raw)
             distributed = _distribute_span(script_tokens[i1:i2], w_start, w_end)
             for offset, span in enumerate(distributed):
                 raw_spans[i1 + offset] = span
@@ -254,6 +259,18 @@ VI_LOCKED_COMPOUNDS: frozenset[str] = frozenset(
         "sân nhà",
         "nhì bảng",
         "hàng công",
+        "bất bại",
+        "lọt lưới",
+        "thắng sâu",
+        "thắng nhọc",
+        "phòng ngự",
+        "trung lộ",
+        "khe sườn",
+        "trắng tay",
+        "thắng lợi",
+        "liên tiếp",
+        "bình luận",
+        "theo dõi",
     }
 )
 

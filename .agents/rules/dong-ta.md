@@ -1,9 +1,7 @@
 ---
+trigger: glob
 description: Hard production rules for the `dong_ta` (Đông Tà) European football Reels channel.
-globs:
-  - "01-skills-and-governance/channels/dong_ta/**"
-  - "_runtime/episodes/dong_ta/**"
-  - "04-video-factory/04-remotion-compositor/remotion-app/src/templates/dong_ta/**"
+globs: "01-skills-and-governance/channels/dong_ta/**, _runtime/episodes/dong_ta/**, 04-video-factory/04-remotion-compositor/remotion-app/src/templates/dong_ta/**"
 ---
 
 # Rules — Kênh `dong_ta` (Đông Tà)

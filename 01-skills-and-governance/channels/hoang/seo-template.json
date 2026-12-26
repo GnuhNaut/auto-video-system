@@ -1,0 +1,90 @@
+{
+  "schema_version": "2.2",
+  "channel_id": "hoang",
+  "channel_display_name": "Hoang",
+  "anti_footprint": {
+    "unique_description_structure_per_channel": true,
+    "forbid_shared_boilerplate": true
+  },
+  "title_rules": {
+    "max_length_chars": 55,
+    "mobile_safe_chars": 40,
+    "allow_emoji_spam": false,
+    "max_emojis": 0,
+    "max_all_caps_words": 2,
+    "thumbnail_max_words": 3,
+    "forbid_title_thumbnail_overlap": true,
+    "require_concrete_figure_or_name": true
+  },
+  "description_template": {
+    "sections": [
+      "{episode_hook_summary}",
+      "",
+      "{channel_specific_cta}",
+      "",
+      "{hashtags}"
+    ],
+    "first_two_lines_search_intent": true,
+    "max_length_chars": 2200,
+    "keyword_in_first_10s_spoken_script": true,
+    "forbid_keyword_stuffing": true
+  },
+  "reels_caption_rules": {
+    "auto_entity_hashtags_from_cover": true,
+    "max_caption_lines": 1,
+    "max_caption_chars": 110,
+    "pinned_comment_max_chars": 100,
+    "require_pinned_debate_question": true
+  },
+  "hashtags": {
+    "min_count": 3,
+    "max_count": 5,
+    "always_include": [
+      "#HoangBongDa",
+      "#So4Tuyen",
+      "#NhanDinhBongDa"
+    ],
+    "forbid_unrelated_tags": true
+  },
+  "pinned_comment_template": "Hoang chấm 4 tuyến thế này chuẩn chưa? Anh em chốt tỷ số mấy đêm nay?",
+  "banned_words": [
+    "kèo",
+    "nhà cái",
+    "cá độ",
+    "tài xỉu",
+    "handicap",
+    "chấp",
+    "kèo chấp",
+    "bóng rung",
+    "xuống tiền",
+    "tất tay",
+    "về bờ",
+    "xa bờ",
+    "chốt kèo",
+    "cược",
+    "tỷ lệ ăn",
+    "kèo thơm",
+    "kèo dụ",
+    "xỉu chủ",
+    "rung góc",
+    "nhồi tài",
+    "soi kèo",
+    "cực gắt",
+    "đại chiến nảy lửa",
+    "không thể bỏ lỡ",
+    "bùng nổ cảm xúc",
+    "in-tơ",
+    "la-di-ô",
+    "ác-xê-nan",
+    "chen-xi",
+    "át-tơn vi-la",
+    "pa-lét",
+    "xê-ri a",
+    "chan-ha-nô-glu"
+  ],
+  "export_flags": {
+    "filename_slug_from_title": true,
+    "strip_metadata_ffmpeg_flag": "-map_metadata -1",
+    "export_srt_subtitles": true
+  }
+}

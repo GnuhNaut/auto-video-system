@@ -1,0 +1,14 @@
+{
+  "segment_mode": "single_track",
+  "speech_rate": 1.07,
+  "trim_leading_silence_only": true,
+  "tail_pad_sec": 0.30,
+  "verdict_pause_sec": 0.12,
+  "bgm_mode": "sports_pulse",
+  "bgm_base_db": -22.5,
+  "enable_sfx": false,
+  "subtitle_words_range": [
+    4,
+    6
+  ]
+}

@@ -93,6 +93,7 @@ export type AutoVideoProps = {
   fontUrls?: FontFaceEntry[];
   badgeUrls?: Record<string, string>;
   brandingUrls?: Record<string, string>;
+  playerUrls?: Record<string, string>;
   alignmentWords?: WordTimingEntry[];
   thumbnailText?: string;
   coverImageSrc?: string;
